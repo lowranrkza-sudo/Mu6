@@ -451,8 +451,9 @@ jobs:
           p = f"{d}/{x}"
           if os.path.exists(p): os.remove(p)
         rmap, nmap = {}, {}
-        for r, _, fs in os.walk(s):
-          for f in fs:
+        for r, _dirs, fs in os.walk(s):
+          _dirs.sort()
+          for f in sorted(fs):
             rel = os.path.relpath(f"{r}/{f}", s).replace("\\", "/")
             rmap[rel.lower()] = rel
             nmap.setdefault(f.lower(), rel)
@@ -630,6 +631,9 @@ jobs:
                 lw = n.lower()
                 if lw in rmap and rmap[lw] != path:
                   ln = f'{pre}"{rmap[lw]}"{post}\n'; chg = True
+                elif "/" not in n and lw in {x.lower(): x for x in os.listdir(r)}:
+                  _loc = {x.lower(): x for x in os.listdir(r)}[lw]
+                  if _loc != path: ln = f'{pre}"{_loc}"{post}\n'; chg = True
                 elif "/" not in n and lw in nmap and not os.path.exists(f"{r}/{n}"):
                   ln = f'{pre}"{nmap[lw]}"{post}\n'; chg = True
                 elif n != path:
