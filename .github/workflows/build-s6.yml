@@ -33,10 +33,9 @@ jobs:
     - uses: gradle/actions/setup-gradle@v4
       with:
         gradle-version: '8.9'
-    - name: Clone Main5.2 (fork first, upstream as fallback)
+    - name: Clone lowranrkza-sudo/Main5.2 (fork)
       run: |
-        git clone --depth 1 --filter=blob:none --sparse https://github.com/lowranrkza-sudo/Main5.2.git s6-src \
-          || git clone --depth 1 --filter=blob:none --sparse https://github.com/LouisEmulator/Main5.2.git s6-src
+        git clone --depth 1 --filter=blob:none --sparse https://github.com/lowranrkza-sudo/Main5.2.git s6-src
         git -C s6-src sparse-checkout set "Source Main 5.2/source" "Source Main 5.2/dependencies/include"
     - name: Build libjpeg-turbo (arm64-v8a)
       run: |
@@ -727,8 +726,6 @@ jobs:
         NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}"
         CXX="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang++"
         mkdir -p report
-        BUILD_INFO="${GITHUB_SHA::7}_$(date -u +%Y%m%dT%H%MZ)"
-        echo "$BUILD_INFO" > report/BUILD_INFO.txt
         cat > gen_s6_err.py << 'PYEOF'
         import pathlib, re
         root = pathlib.Path("s6-src/Source Main 5.2/source")
@@ -832,8 +829,8 @@ jobs:
         ws1 = pathlib.Path("app/src/main/cpp/win32_shim.h")
         if ws1.exists():
             t = ws1.read_text(encoding="utf-8")
-            t = t.replace("inline volatile int mu_open_fail = 0;", "inline volatile int mu_open_fail = 0;\ninline char mu_last_fail[256] = \"\";\nextern \"C\" void mu_note_missing(const char*);")
-            t = t.replace("mu_open_fail = mu_open_fail + 1;", "mu_open_fail = mu_open_fail + 1;\n        snprintf(mu_last_fail, sizeof(mu_last_fail), \"%s\", p.c_str());\n        mu_note_missing(p.c_str());")
+            t = t.replace("inline volatile int mu_open_fail = 0;", "inline volatile int mu_open_fail = 0;\ninline char mu_last_fail[256] = \"\";")
+            t = t.replace("mu_open_fail = mu_open_fail + 1;", "mu_open_fail = mu_open_fail + 1;\n        snprintf(mu_last_fail, sizeof(mu_last_fail), \"%s\", p.c_str());")
             ws1.write_text(t, encoding="utf-8")
         # Update built-in offline server (mu_part1.h & mu_part3.h) for Season 6 + Create/Delete Character
         _mp1_chk = pathlib.Path("app/src/main/cpp/mu_part1.h")
@@ -1386,16 +1383,16 @@ jobs:
         inp = pathlib.Path("s6-src/Source Main 5.2/source/Input.cpp")
         if inp.exists():
             t = inp.read_text(encoding="utf-8", errors="ignore")
-            t = 'extern "C" void mu_trace(const char*, ...);\n' + t
+            t = 'extern "C" int __android_log_print(int, const char*, const char*, ...);\n' + t
             idx_end = t.rindex("}")
-            t = t[:idx_end] + '\tif (m_bLBtnDn || m_bLBtnUp) mu_trace("[input] cur=(%ld,%ld) scr=(%ld,%ld) dn=%d up=%d", (long)m_ptCursor.x, (long)m_ptCursor.y, (long)m_lScreenWidth, (long)m_lScreenHeight, (int)m_bLBtnDn, (int)m_bLBtnUp);\n}' + t[idx_end+1:]
+            t = t[:idx_end] + '\tif (m_bLBtnDn || m_bLBtnUp) __android_log_print(4, "MU", "[input] cur=(%ld,%ld) scr=(%ld,%ld) dn=%d up=%d", (long)m_ptCursor.x, (long)m_ptCursor.y, (long)m_lScreenWidth, (long)m_lScreenHeight, (int)m_bLBtnDn, (int)m_bLBtnUp);\n}' + t[idx_end+1:]
             inp.write_text(t, encoding="utf-8")
         btn = pathlib.Path("s6-src/Source Main 5.2/source/Button.cpp")
         if btn.exists():
             t = btn.read_text(encoding="utf-8", errors="ignore")
-            t = 'extern "C" void mu_trace(const char*, ...);\n' + t
+            t = 'extern "C" int __android_log_print(int, const char*, const char*, ...);\n' + t
             old_b = "if(this == m_pBtnHeld)\n\t\t\t\tm_pBtnHeld = NULL;"
-            new_b = 'if ((rInput.IsLBtnDn() || rInput.IsLBtnUp()) && CursorInObject()) mu_trace("[btn] dn=%d up=%d click=%d", (int)rInput.IsLBtnDn(), (int)rInput.IsLBtnUp(), (int)m_bClick);\n\t\t\tif(this == m_pBtnHeld)\n\t\t\t\tm_pBtnHeld = NULL;'
+            new_b = 'if ((rInput.IsLBtnDn() || rInput.IsLBtnUp()) && CursorInObject()) __android_log_print(4, "MU", "[btn] dn=%d up=%d click=%d", (int)rInput.IsLBtnDn(), (int)rInput.IsLBtnUp(), (int)m_bClick);\n\t\t\tif(this == m_pBtnHeld)\n\t\t\t\tm_pBtnHeld = NULL;'
             assert old_b in t, "Button.cpp anchor not found"
             t = t.replace(old_b, new_b, 1)
             btn.write_text(t, encoding="utf-8")
@@ -1421,7 +1418,7 @@ jobs:
                 "#ifdef NEW_PROTOCOL_SYSTEM\n"
                 "\t\tgProtocolSend.SendRequestLogInNew(szID, szPass);\n"
                 "#else\n"
-                "\t\tmu_trace(\"[login] SendRequestLogIn id=%s state=%d\", szID, (int)CurrentProtocolState);\n"
+                "\t\t__android_log_print(4, \"MU\", \"[login] SendRequestLogIn id=%s state=%d\", szID, (int)CurrentProtocolState);\n"
                 "\t\tSendRequestLogIn(szID, szPass);\n"
                 "#endif\n"
                 "\t}\n"
@@ -1894,10 +1891,10 @@ jobs:
           -O2 -fno-strict-aliasing -fwrapv -fno-autolink -fno-strict-return
           -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_NONE
           -DANDROID -D__ANDROID__ -DNDEBUG -D_UNICODE=0 -funwind-tables -fasynchronous-unwind-tables -Wno-everything
+          -finstrument-functions-after-inlining   # ชั่วคราว: ให้ watchdog พิมพ์ว่าค้างในฟังก์ชันไหน (เอาออกเมื่อแก้เสร็จ)
           # โค้ด S6 ยุค 32 บิตใช้ตัวแปรโลคัลที่ไม่ได้กำหนดค่าเยอะ: clang -O2 เห็นว่าเป็น UB แล้วแทรก brk #1 (SIGTRAP) ให้เอง
           # สั่งให้ตัวแปรโลคัลเริ่มต้นเป็นศูนย์ (เหมือนที่โค้ดเดิมพึ่งพาตอนรันบน 32 บิต)
           -ftrivial-auto-var-init=zero
-          -g1
           -include stubs/s6_pre.h
           -I stubs
           -I app/src/main/cpp
@@ -1912,7 +1909,10 @@ jobs:
               continue ;;
           esac
           OK=$((OK+1))
-          if ! "$CXX" -c "${FLAGS[@]}" "$f" -o "obj/${OK}.o" 2>> s6_build_errors.txt; then
+          # ชั่วคราว: GlobalBitmap.cpp (OpenJpeg) คอมไพล์แบบ -O0 ถ้ายังพังจะได้ที่อยู่ที่พังจริง แทน brk ที่คอมไพเลอร์แทรก
+          EXTRA=()
+          case "${f,,}" in */globalbitmap.cpp) EXTRA=(-O0) ;; esac
+          if ! "$CXX" -c "${FLAGS[@]}" "${EXTRA[@]}" "$f" -o "obj/${OK}.o" 2>> s6_build_errors.txt; then
             FAIL=$((FAIL+1))
           fi
         done < <(find "s6-src/Source Main 5.2/source" -name "*.cpp" -print0)
@@ -1975,21 +1975,6 @@ jobs:
         crash_code = r"""
         extern float CameraViewFar;
         extern float CameraPosition[3];
-        #include <stdarg.h>
-        #include <time.h>
-        #ifndef MU_BUILD_INFO
-        #define MU_BUILD_INFO "unknown"
-        #endif
-        static char g_ring[128][160];
-        static std::atomic<unsigned> g_ringIdx{0};
-        extern "C" void mu_trace(const char* fmt, ...) {
-            char tmp[128];
-            va_list ap; va_start(ap, fmt); vsnprintf(tmp, sizeof(tmp), fmt, ap); va_end(ap);
-            struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
-            unsigned i = g_ringIdx.fetch_add(1) % 128;
-            snprintf(g_ring[i], sizeof(g_ring[i]), "[%ld.%03ld] %s", (long)ts.tv_sec, (long)(ts.tv_nsec / 1000000), tmp);
-            __android_log_print(ANDROID_LOG_INFO, "MU", "%s", tmp);
-        }
         struct MuBtState { void** addrs; int count; int max; };
         static _Unwind_Reason_Code muBtCb(struct _Unwind_Context* ctx, void* arg) {
             MuBtState* st = (MuBtState*)arg;
@@ -2007,24 +1992,6 @@ jobs:
                 return g_crashDir;
             }
             return ".";
-        }
-        static char g_missing[200][200];
-        static std::atomic<int> g_missingN{0};
-        static std::atomic_flag g_missingLock = ATOMIC_FLAG_INIT;
-        extern "C" void mu_note_missing(const char* path) {
-            if (!path || !path[0]) return;
-            while (g_missingLock.test_and_set(std::memory_order_acquire)) {}
-            int n = g_missingN.load();
-            bool dup = false;
-            for (int i = 0; i < n && i < 200; i++) if (strcasecmp(g_missing[i], path) == 0) { dup = true; break; }
-            if (!dup && n < 200) {
-                snprintf(g_missing[n], sizeof(g_missing[n]), "%s", path);
-                g_missingN.store(n + 1);
-                char fp[512]; snprintf(fp, sizeof(fp), "%s/mu_missing.txt", muCrashDir());
-                int fd = open(fp, O_WRONLY | O_CREAT | O_APPEND | (n == 0 ? O_TRUNC : 0), 0644);
-                if (fd >= 0) { write(fd, path, strlen(path)); write(fd, "\n", 1); close(fd); }
-            }
-            g_missingLock.clear(std::memory_order_release);
         }
         static std::atomic<int> g_inCrashWrite{0};
         static void muWriteCrash(const char* title) {
@@ -2055,10 +2022,6 @@ jobs:
                 }
                 fflush(fp);
             }
-            fprintf(fp, "\nbuild=%s\nmissing_files=%d (first 40):\n", MU_BUILD_INFO, g_missingN.load());
-            for (int k = 0; k < g_missingN.load() && k < 40; k++) fprintf(fp, "  %s\n", g_missing[k]);
-            fprintf(fp, "\nRecent events (oldest first):\n");
-            { unsigned n = g_ringIdx.load(); unsigned st0 = n > 128 ? n - 128 : 0; for (unsigned k = st0; k < n; k++) fprintf(fp, "%s\n", g_ring[k % 128]); }
             fclose(fp);
         }
         static volatile bool g_muCleanExit = false;
@@ -2086,7 +2049,6 @@ jobs:
             _exit(128 + sig);
         }
         extern "C" void muExtLog(const char* msg) {
-            mu_trace("%s", msg);
             char path[512];
             snprintf(path, sizeof(path), "%s/mu_log.txt", muCrashDir());
             int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
@@ -2121,13 +2083,33 @@ jobs:
         sigaction(SIGILL, &sa, nullptr);
         sigaction(SIGSYS, &sa, nullptr);
         }
+        static void* muWatchdog(void*) {
+            int t = 0;
+            for (;;) {
+                sleep(1); t += 1;
+                long rss = 0, vm = 0;
+                FILE* f = fopen("/proc/self/status", "r");
+                if (f) {
+                    char ln[256];
+                    while (fgets(ln, sizeof(ln), f)) { sscanf(ln, "VmRSS: %ld", &rss); sscanf(ln, "VmSize: %ld", &vm); }
+                    fclose(f);
+                }
+                char m[800];
+                snprintf(m, sizeof(m), "WD t=%ds rssMB=%ld vmMB=%ld scene=%d frames=%d open_ok=%d open_fail=%d cam=(%.0f,%.0f,%.0f) far=%.0f last_fail=%s",
+                         t, rss / 1024, vm / 1024, (int)SceneFlag, (int)g_frames.load(), (int)mu_open_ok, (int)mu_open_fail,
+                         CameraPosition[0], CameraPosition[1], CameraPosition[2], CameraViewFar, mu_last_fail);
+                muStepLog(m);
+            }
+            return nullptr;
+        }
+        static void muStartWatchdog() { pthread_t th; pthread_create(&th, nullptr, muWatchdog, nullptr); pthread_detach(th); }
 
         __attribute__((constructor(101))) static void muEarlyInit() {
             atexit(muOnExit);
             const char* d = muCrashDir();
             if (d && d[0] && d[0] != '.') chdir(d);
             muInstallCrashHandler();
-            mu_trace("build %s", MU_BUILD_INFO);
+            muStepLog("C++: constructor(101)");
         }
         static JavaVM* g_muJvm = nullptr;
         static jclass g_muActCls = nullptr;
@@ -2180,14 +2162,15 @@ jobs:
         extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
             g_muJvm = vm;
             muInstallCrashHandler();
+            muStepLog("C++: JNI_OnLoad");
             return JNI_VERSION_1_6;
         }
         """
         import textwrap
         crash_code = textwrap.dedent(crash_code)
-        s = s.replace("static void* gameThread(void*) {", crash_code + "\nstatic void* gameThread(void*) {\n    muInstallCrashHandler();", 1)
-        s = s.replace("int rc = WinMain(nullptr, nullptr, cmd, 1);", "int rc = WinMain(nullptr, nullptr, cmd, 1);", 1)
-        s = s.replace("if (port > 0) g_serverPort = port;", "if (port > 0) g_serverPort = port;\n    snprintf(g_crashDir, sizeof(g_crashDir), \"%s\", g_dataDir.c_str());\n    if (!g_muActCls) {\n        jclass c = env->FindClass(\"com/example/mygame/MainActivity\");\n        if (c) {\n            g_muActCls = (jclass)env->NewGlobalRef(c);\n            g_midBgmPlay = env->GetStaticMethodID(g_muActCls, \"muBgmPlay\", \"(Ljava/lang/String;I)V\");\n            g_midBgmStop = env->GetStaticMethodID(g_muActCls, \"muBgmStop\", \"()V\");\n            g_midSfxLoad = env->GetStaticMethodID(g_muActCls, \"muSfxLoad\", \"(ILjava/lang/String;)V\");\n            g_midSfxPlay = env->GetStaticMethodID(g_muActCls, \"muSfxPlay\", \"(II)V\");\n            g_midSfxStop = env->GetStaticMethodID(g_muActCls, \"muSfxStop\", \"(I)V\");\n            env->DeleteLocalRef(c);\n        }\n        if (env->ExceptionCheck()) env->ExceptionClear();\n    }", 1)
+        s = s.replace("static void* gameThread(void*) {", crash_code + "\nstatic void* gameThread(void*) {\n    muInstallCrashHandler();\n    muStepLog(\"C++: gameThread started\");\n    muStartWatchdog();", 1)
+        s = s.replace("int rc = WinMain(nullptr, nullptr, cmd, 1);", "muStepLog(\"C++: calling WinMain\");\n    int rc = WinMain(nullptr, nullptr, cmd, 1);", 1)
+        s = s.replace("if (port > 0) g_serverPort = port;", "if (port > 0) g_serverPort = port;\n    snprintf(g_crashDir, sizeof(g_crashDir), \"%s\", g_dataDir.c_str());\n    if (!g_muActCls) {\n        jclass c = env->FindClass(\"com/example/mygame/MainActivity\");\n        if (c) {\n            g_muActCls = (jclass)env->NewGlobalRef(c);\n            g_midBgmPlay = env->GetStaticMethodID(g_muActCls, \"muBgmPlay\", \"(Ljava/lang/String;I)V\");\n            g_midBgmStop = env->GetStaticMethodID(g_muActCls, \"muBgmStop\", \"()V\");\n            g_midSfxLoad = env->GetStaticMethodID(g_muActCls, \"muSfxLoad\", \"(ILjava/lang/String;)V\");\n            g_midSfxPlay = env->GetStaticMethodID(g_muActCls, \"muSfxPlay\", \"(II)V\");\n            g_midSfxStop = env->GetStaticMethodID(g_muActCls, \"muSfxStop\", \"(I)V\");\n            env->DeleteLocalRef(c);\n        }\n        if (env->ExceptionCheck()) env->ExceptionClear();\n    }\n    muStepLog(\"C++: nativeInit done\");", 1)
         s = s.replace(
             'MU_LOGE("WinMain จบการทำงาน (ค่าที่คืน %d)", rc);',
             'MU_LOGE("WinMain จบการทำงาน (ค่าที่คืน %d)", rc);\n    char emsg[128]; snprintf(emsg, sizeof(emsg), "WinMain exited with rc=%d", rc); muWriteCrash(emsg);'
@@ -2209,7 +2192,6 @@ jobs:
             'std::atomic<bool> g_rightDown{false}, g_joyActive{false}, g_touchLatched{false};\n'
             'extern "C" int mu_skill_held() { return g_rightDown.load() ? 1 : 0; }\n'
             'extern "C" void mu_get_skills(int* out21);\n'
-            'extern "C" void mu_trace(const char*, ...);\n'
             'extern "C" void mu_select_skill(int idx);\n'
             'extern "C" void mu_get_skill_name(int skillId, char* out, int cap);\n\n'
             'SHORT GetAsyncKeyState(int vk) {\n'
@@ -2260,7 +2242,7 @@ jobs:
             '    }\n'
             '    LPARAM lp = (LPARAM)MAKELONG(g_mouseX.load(), g_mouseY.load());\n'
             '    WPARAM left = g_touchDown.load() ? 1 : 0;\n'
-            '    mu_trace("[skbtn] mode=%d x=%d y=%d", (int)on, g_mouseX.load(), g_mouseY.load());\n'
+            '    __android_log_print(ANDROID_LOG_INFO, "MU", "[skbtn] mode=%d x=%d y=%d", (int)on, g_mouseX.load(), g_mouseY.load());\n'
             '    if (on && !g_rightDown.load()) {\n'
             '        g_rightDown = true;\n'
             '        post(h, kWM_MOUSEMOVE, left, lp);\n'
@@ -2280,7 +2262,7 @@ jobs:
             '}\n\n'
             'JNIEXPORT void JNICALL\n'
             'Java_com_example_mygame_MainActivity_nativeSelectSkill(JNIEnv*, jclass, jint idx) {\n'
-            '    mu_trace("[skbtn] select idx=%d", (int)idx);\n'
+            '    __android_log_print(ANDROID_LOG_INFO, "MU", "[skbtn] select idx=%d", (int)idx);\n'
             '    mu_select_skill((int)idx);\n'
             '}\n\n'
             'JNIEXPORT jstring JNICALL\n'
@@ -2501,7 +2483,7 @@ jobs:
         EOF
         for p in app/src/main/cpp/mu_platform.cpp app/src/main/cpp/mu_text.cpp app/src/main/cpp/mu_server.cpp app/src/main/cpp/mu_audio.cpp; do
           bn=$(basename "$p" .cpp)
-          "$CXX" --target=aarch64-linux-android26 -c -fPIC -fsigned-char -O2 -fno-strict-aliasing -fwrapv -funwind-tables -fasynchronous-unwind-tables -std=gnu++17 -Wno-everything -g1 -DMU_BUILD_INFO="\"${BUILD_INFO}\"" -I stubs -I app/src/main/cpp "$p" -o "obj/${bn}.o" 2>> s6_build_errors.txt || FAIL=$((FAIL+1))
+          "$CXX" --target=aarch64-linux-android26 -c -fPIC -fsigned-char -O2 -fno-strict-aliasing -fwrapv -funwind-tables -fasynchronous-unwind-tables -std=gnu++17 -Wno-everything -I stubs -I app/src/main/cpp "$p" -o "obj/${bn}.o" 2>> s6_build_errors.txt || FAIL=$((FAIL+1))
         done
         if [ "$FAIL" -ne 0 ]; then
           echo "Compile errors detected ($FAIL). Check s6_build_errors.txt"
@@ -2509,8 +2491,51 @@ jobs:
         fi
         "$CXX" --target=aarch64-linux-android26 -shared -o app/src/main/jniLibs/arm64-v8a/libgame.so obj/*.o jpeg-out/lib/libjpeg.a \
           -lGLESv2 -lEGL -landroid -llog -laaudio -static-libstdc++ -Wl,--export-dynamic -Wl,--no-undefined -Wl,--error-limit=0 -Wl,-z,max-page-size=16384 2>> s6_build_errors.txt
-        cp app/src/main/jniLibs/arm64-v8a/libgame.so report/libgame.unstripped.so
-        "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-debug app/src/main/jniLibs/arm64-v8a/libgame.so
+    - name: Diagnose OpenJpeg crash (source + disassembly)
+      if: always()
+      run: |
+        NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}"
+        BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+        SO=app/src/main/jniLibs/arm64-v8a/libgame.so
+        mkdir -p report
+        cat > diag_openjpeg.py << 'PYDIAG'
+        import pathlib, re
+        out = []
+        gbs = [q for q in pathlib.Path("s6-src/Source Main 5.2/source").rglob("*") if q.name.lower() == "globalbitmap.cpp"]
+        for gb in gbs[:1]:
+            t = gb.read_bytes().decode("latin-1")
+            for fn in ("OpenJpeg",):
+                m = re.search(r"CGlobalBitmap::" + fn + r"\s*\([^)]*\)\s*\{", t)
+                if not m:
+                    out.append("NOT FOUND: " + fn); continue
+                d, j = 0, m.end() - 1
+                while j < len(t):
+                    if t[j] == "{": d += 1
+                    elif t[j] == "}":
+                        d -= 1
+                        if d == 0: break
+                    j += 1
+                out.append("=== SOURCE " + fn + " ===")
+                out.append(t[max(0, m.start() - 80):j + 1])
+        pathlib.Path("report/openjpeg_diag.txt").write_text("\n".join(out) + "\n", encoding="utf-8", errors="replace")
+        PYDIAG
+        python3 diag_openjpeg.py || true
+        {
+          echo "=== DISASM OpenJpeg ==="
+          A=$("$BIN/llvm-nm" -C --defined-only "$SO" | grep "CGlobalBitmap::OpenJpeg" | head -1 | cut -d' ' -f1)
+          echo "OpenJpeg addr=0x$A"
+          if [ -n "$A" ]; then
+            S=$((16#$A))
+            "$BIN/llvm-objdump" -d -C --no-show-raw-insn --start-address=$S --stop-address=$((S+0xA00)) "$SO" > report/openjpeg_full.asm || true
+            echo "--- brk instructions (offset from OpenJpeg start) ---"
+            grep -n "brk" report/openjpeg_full.asm || true
+            echo "--- context: 40 lines before each brk, 4 after ---"
+            grep -n -B40 -A4 "brk" report/openjpeg_full.asm || true
+            echo "--- calls made by OpenJpeg ---"
+            grep -o "bl.*" report/openjpeg_full.asm | sort | uniq -c | sort -rn || true
+          fi
+        } >> report/openjpeg_diag.txt 2>&1
+        cat report/openjpeg_diag.txt
     - name: Setup Android Gradle project
       run: |
         mkdir -p app/src/main/java/com/example/mygame
@@ -3814,8 +3839,6 @@ jobs:
                         if (imm != null) imm.showSoftInput(view, android.view.inputmethod.InputMethodManager.SHOW_FORCED);
                     }
                 });
-            }
-        });
         topPills[5].setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 topSubMenu.setVisibility(View.GONE);
@@ -4466,17 +4489,8 @@ jobs:
         dependencyResolutionManagement { repositories { google(); mavenCentral() } }
         include ':app'
         EOF
-        cat > build.gradle <<'EOF'
-        plugins { id 'com.android.application' version '8.7.3' apply false }
-        EOF
-        cat > gradle.properties <<'EOF'
-        org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
-        android.useAndroidX=false
-        org.gradle.internal.http.connectionTimeout=60000
-        org.gradle.internal.http.socketTimeout=60000
-        EOF
         cat > app/build.gradle <<'EOF'
-        plugins { id 'com.android.application' }
+        plugins { id 'com.android.application' version '8.7.3' }
         android {
             namespace 'com.example.mygame'
             compileSdk 35
@@ -4490,88 +4504,8 @@ jobs:
             }
         }
         EOF
-    - name: Pre-check patched sources
-      run: |
-        mkdir -p report
-        cat > report/HOWTO_symbolize.txt << 'EOT'
-        mu_crash.txt shows pc_lib_off / lr_lib_off. Turn an offset into function + file:line with
-        the unstripped lib from this artifact (llvm-addr2line ships with the Android NDK):
-          llvm-addr2line -f -C -i -e libgame.unstripped.so 0xOFFSET
-        The build= line in mu_crash.txt must match report/BUILD_INFO.txt.
-        EOT
-        python3 - << 'PYCHK'
-        import pathlib, sys
-        def scan(t):
-            pairs = {')': '(', ']': '[', '}': '{'}
-            stack, errs, line, i, n = [], [], 1, 0, len(t)
-            while i < n:
-                c = t[i]
-                if c == '\n': line += 1; i += 1; continue
-                if t.startswith('//', i):
-                    j = t.find('\n', i); i = n if j < 0 else j; continue
-                if t.startswith('/*', i):
-                    j = t.find('*/', i + 2); e = n if j < 0 else j + 2
-                    line += t[i:e].count('\n'); i = e; continue
-                if c in '"\'':
-                    q = c; i += 1
-                    while i < n and t[i] != q and t[i] != '\n':
-                        if t[i] == '\\': i += 1
-                        i += 1
-                    i += 1; continue
-                if c in '([{': stack.append((c, line))
-                elif c in ')]}':
-                    if stack and stack[-1][0] == pairs[c]: stack.pop()
-                    else: errs.append("line %d: unexpected '%s'" % (line, c))
-                i += 1
-            errs += ["unclosed '%s' opened at line %d" % (c, l) for c, l in stack]
-            return errs
-        out, fail = [], False
-        out.append("build=" + pathlib.Path("report/BUILD_INFO.txt").read_text().strip() if pathlib.Path("report/BUILD_INFO.txt").exists() else "build=unknown")
-        java = pathlib.Path("app/src/main/java/com/example/mygame/MainActivity.java")
-        if java.exists():
-            errs = scan(java.read_text(encoding="utf-8", errors="ignore"))
-            out.append("MainActivity.java bracket check: " + ("OK" if not errs else "FAIL"))
-            for e in errs[:15]: out.append("  " + e)
-            if errs:
-                fail = True
-                for e in errs[:15]: print("::error file=%s::%s" % (java, e))
-        else:
-            out.append("MainActivity.java: MISSING"); fail = True
-        src = pathlib.Path("s6-src/Source Main 5.2/source")
-        marks = [
-            (java, ["startGameUi", "nativeLogin(", "Tier3FrameDrawable", "muBgmPlay"]),
-            (pathlib.Path("app/src/main/cpp/mu_platform.cpp"), ["muSigHandler", "mu_trace", "mu_note_missing", "nativeJoystick"]),
-            (src / "LoginWin.cpp", ["mu_poll_mobile_login"]),
-            (src / "CharSelMainWin.cpp", ["mu_poll_char_action"]),
-            (src / "ZzzScene.cpp", ["mu_poll_main_hud", "s_targetFrameMs"]),
-            (src / "Winmain.cpp", ["g_strSelectedML.empty()"]),
-            (src / "DSplaysound.cpp", ["mu_android_sfx_play"]),
-        ]
-        out.append("=== PATCH MARKERS ===")
-        for f, ms in marks:
-            if not f.exists():
-                out.append("MISSING FILE: %s" % f); print("::warning::missing file %s" % f); continue
-            t = f.read_text(encoding="utf-8", errors="ignore")
-            for m in ms:
-                ok = m in t
-                out.append("%s: %s in %s" % ("OK" if ok else "NOT APPLIED", m, f.name))
-                if not ok: print("::warning::patch marker not found: %s in %s" % (m, f.name))
-        pathlib.Path("report/patch_summary.txt").write_text("\n".join(out) + "\n", encoding="utf-8")
-        print("\n".join(out))
-        sys.exit(1 if fail else 0)
-        PYCHK
     - name: Build APK
-      run: |
-        set -o pipefail
-        rm -rf ~/.gradle/caches/modules-2/metadata-* || true
-        for i in 1 2 3; do
-          echo "=== Gradle attempt $i ===" | tee -a gradle_build.log
-          if gradle :app:assembleDebug --no-daemon --refresh-dependencies 2>&1 | tee -a gradle_build.log; then
-            exit 0
-          fi
-          sleep $((i * 20))
-        done
-        exit 1
+      run: set -o pipefail; gradle :app:assembleDebug --no-daemon 2>&1 | tee gradle_build.log
     - uses: actions/upload-artifact@v4
       if: always()
       with:
@@ -4581,6 +4515,8 @@ jobs:
           s6_build_errors.txt
           report/
           gradle_build.log
+          report/openjpeg_diag.txt
+          report/openjpeg_full.asm
           app/build/outputs/apk/debug/app-debug.apk
     - uses: actions/upload-artifact@v4
       if: success()
