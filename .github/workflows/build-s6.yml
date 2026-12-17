@@ -835,7 +835,7 @@ jobs:
             _mf_old = 'MU_LOGE("fopen FAIL (%s): %s", mode, p.c_str());'
             _mf_new = (
                 'MU_LOGE("fopen FAIL (%s): %s", mode, p.c_str()); '
-                '{ FILE* _df = ::fopen("/data/user/0/com.example.mygame/files/mu_debug.log", "a"); '
+                '{ FILE* _df = ::fopen("/data/data/com.example.mygame/files/mu_debug.log", "a"); '
                 'if (_df) { fprintf(_df, "[MISSING] (%s) %s\\n", mode ? mode : "?", p.c_str()); ::fclose(_df); } }'
             )
             if _mf_old in t and "[MISSING]" not in t:
@@ -857,8 +857,247 @@ jobs:
             )
             if _unk_old in _t3:
                 _t3 = _t3.replace(_unk_old, _unk_new, 1)
-                _mp3_diag.write_text(_t3, encoding="utf-8")
-                print("Patched mu_part3.h: fixed else-brace + added [UNK_PKT] hex logger")
+            _t3 = _t3.replace("g.nextSkill = t + 400;", "g.nextSkill = t + 200;")
+            _t3 = _t3.replace('diagLog(true, "สกิลเดี่ยวถูกบล็อก (มานาไม่พอหรือคูลดาวน์)");', 'if (g.mp < skillCost(sk)) diagLog(true, "สกิลเดี่ยว: มานาไม่พอ"); else diagLog(false, "สกิลเดี่ยวติดคูลดาวน์");')
+            _t3 = _t3.replace('diagLog(true, "สกิลพื้นที่ถูกบล็อก (มานาไม่พอหรือคูลดาวน์)");', 'if (g.mp < skillCost(sk)) diagLog(true, "สกิลพื้นที่: มานาไม่พอ"); else diagLog(false, "สกิลพื้นที่ติดคูลดาวน์");')
+            _mp3_diag.write_text(_t3, encoding="utf-8")
+            print("Patched mu_part3.h: else-brace + [UNK_PKT] hex + 200ms cooldown + smart ALERT")
+        # Install async-signal-safe native crash handler -> mu_debug.log
+        _msrv_fx = pathlib.Path("app/src/main/cpp/mu_server.cpp")
+        if _msrv_fx.exists():
+            _ts = _msrv_fx.read_text(encoding="utf-8")
+            if "mu_crash_handler" not in _ts:
+                _inc_old = "#include <unistd.h>"
+                _inc_new = "#include <fcntl.h>\n#include <signal.h>\n#include <unistd.h>"
+                _ts = _ts.replace(_inc_old, _inc_new, 1)
+                _ch_fn = (
+                    "static void mu_crash_handler(int sig) {\n"
+                    "    const char* path = MU_SAVE_DIR \"/mu_debug.log\";\n"
+                    "    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0600);\n"
+                    "    if (fd >= 0) {\n"
+                    "        char buf[64];\n"
+                    "        const char* pfx = \"[CRASH] native sig=\";\n"
+                    "        int n = 0; while (pfx[n]) { buf[n] = pfx[n]; n++; }\n"
+                    "        if (sig >= 10) buf[n++] = (char)('0' + (sig / 10));\n"
+                    "        buf[n++] = (char)('0' + (sig % 10));\n"
+                    "        buf[n++] = '\\n';\n"
+                    "        (void)write(fd, buf, (size_t)n);\n"
+                    "        close(fd);\n"
+                    "    }\n"
+                    "    signal(sig, SIG_DFL);\n"
+                    "    raise(sig);\n"
+                    "}\n"
+                    "static void mu_install_crash_handler() {\n"
+                    "    struct sigaction sa; memset(&sa, 0, sizeof(sa));\n"
+                    "    sa.sa_handler = mu_crash_handler;\n"
+                    "    sigemptyset(&sa.sa_mask);\n"
+                    "    sa.sa_flags = SA_RESETHAND;\n"
+                    "    sigaction(SIGSEGV, &sa, nullptr);\n"
+                    "    sigaction(SIGABRT, &sa, nullptr);\n"
+                    "    sigaction(SIGBUS,  &sa, nullptr);\n"
+                    "    sigaction(SIGFPE,  &sa, nullptr);\n"
+                    "}\n"
+                )
+                _ts = _ts.replace("void mu_server_start(int port) {", _ch_fn + "void mu_server_start(int port) {\n    mu_install_crash_handler();", 1)
+                _msrv_fx.write_text(_ts, encoding="utf-8")
+                print("Patched mu_server.cpp: installed async-signal-safe crash logger -> mu_debug.log")
+        # Fix 3 warp traps in mu_part1.h (Dungeon2, Dungeon3, Icarus) + support S6 item indices >= 32
+        _mp1_fx = pathlib.Path("app/src/main/cpp/mu_part1.h")
+        if _mp1_fx.exists():
+            _t1 = _mp1_fx.read_text(encoding="utf-8")
+            _t1 = _t1.replace("{1, 232, 127},  // 11: Dungeon2", "{1, 234, 125},  // 11: Dungeon2 (clear of Gate #7)")
+            _t1 = _t1.replace("{1, 4, 84},     // 12: Dungeon3", "{1, 6, 85},     // 12: Dungeon3 (clear of edge/Gate #11)")
+            _t1 = _t1.replace("{10, 15, 12},   // 27: Icarus",   "{10, 15, 15},   // 27: Icarus (clear of Gate #64)")
+            _ai_old = (
+                "    int cat = (it.type >> 5) & 15;\n"
+                "    int idx = it.type & 31;\n"
+                "    p.push_back((u8)(idx & 0xFF));"
+            )
+            _ai_new = (
+                "    int cat = (it.type & 0x4000) ? ((it.type >> 9) & 15) : ((it.type >> 5) & 15);\n"
+                "    int idx = (it.type & 0x4000) ? (it.type & 511) : (it.type & 31);\n"
+                "    p.push_back((u8)(idx & 0xFF));"
+            )
+            if _ai_old in _t1:
+                _t1 = _t1.replace(_ai_old, _ai_new, 1)
+                _t1 = _t1.replace(
+                    "    p.push_back(it.dur);\n    p.push_back(0);",
+                    "    p.push_back(it.dur);\n    p.push_back((u8)((idx & 0x100) ? 0x80 : 0));",
+                    1
+                )
+            _mp1_fx.write_text(_t1, encoding="utf-8")
+            print("Patched mu_part1.h: 3 warp traps fixed + S6_ITEM (idx>=32) addItem decoder")
+        # Equip ALL 7 classes with Level 380 Set + C3 Wing + Class Weapon in mu_part2.h
+        _mp2_fx = pathlib.Path("app/src/main/cpp/mu_part2.h")
+        if _mp2_fx.exists():
+            _t2 = _mp2_fx.read_text(encoding="utf-8")
+            _eq_helper = (
+                "inline int s6Item(int cat, int idx) { return 0x4000 | ((cat & 15) << 9) | (idx & 511); }\n"
+                "inline void equipClass380(World& g) {\n"
+                "    // Standard MU Online Season 6 Level 380 armor sets, weapons & C3 wings\n"
+                "    const u8 opt13 = (13 << 3) | 4; // +13 +Luck\n"
+                "    int w0 = 0, w1 = -1, setIdx = 29, wingIdx = 36;\n"
+                "    int w0Cat = 0, w1Cat = 6;\n"
+                "    if (g.cls == 0)      { w0Cat=0; w0=22; w1Cat=0; w1=22; setIdx=29; wingIdx=36; } // DK: Bone Blade + Dragon Knight + Wing of Storm\n"
+                "    else if (g.cls == 1) { w0Cat=5; w0=12; w1Cat=6; w1=15; setIdx=30; wingIdx=37; } // DW: Grand Viper Staff + Grand Soul Shield + Venom Mist + Wing of Eternal\n"
+                "    else if (g.cls == 2) { w0Cat=4; w0=21; w1Cat=4; w1=15; setIdx=31; wingIdx=38; } // Elf: Sylph Wind Bow + Arrows + Sylphid Ray + Wing of Illusion\n"
+                "    else if (g.cls == 3) { w0Cat=0; w0=23; w1Cat=0; w1=25; setIdx=32; wingIdx=39; } // MG: Explosion Blade + Sword Dancer + Volcano + Wing of Ruin\n"
+                "    else if (g.cls == 4) { w0Cat=2; w0=14; w1Cat=6; w1=17; setIdx=33; wingIdx=40; } // DL: Soleil Scepter + Cross Shield + Sunlight + Cape of Emperor\n"
+                "    else if (g.cls == 5) { w0Cat=5; w0=17; w1Cat=5; w1=22; setIdx=41; wingIdx=43; } // SU: Demonic Stick + Book of Neil + Demonic + Wing of Dimension\n"
+                "    else if (g.cls == 6) { w0Cat=0; w0=34; w1Cat=0; w1=34; setIdx=73; wingIdx=50; } // RF: Phoenix Soul Star + Phoenix Soul + Cape of Overrule\n"
+                "    g.inv[0] = { true, s6Item(w0Cat, w0), (u8)(opt13 | 0x80), 255 }; // +Skill\n"
+                "    if (w1 >= 0) g.inv[1] = { true, s6Item(w1Cat, w1), (u8)(g.cls == 2 ? 0 : opt13), 255 };\n"
+                "    if (g.cls != 3) g.inv[2] = { true, s6Item(7, setIdx), opt13, 255 }; // Helm (MG has no helm)\n"
+                "    g.inv[3] = { true, s6Item(8, setIdx), opt13, 255 }; // Armor\n"
+                "    g.inv[4] = { true, s6Item(9, setIdx), opt13, 255 }; // Pants\n"
+                "    g.inv[5] = { true, s6Item(10, setIdx), opt13, 255 }; // Gloves\n"
+                "    g.inv[6] = { true, s6Item(11, setIdx), opt13, 255 }; // Boots\n"
+                "    g.inv[7] = { true, s6Item(12, wingIdx), opt13, 255 }; // C3 Wing/Cape\n"
+                "}\n"
+            )
+            if "equipClass380(" not in _t2:
+                _nc_old = "    if (!g.wizard) {"
+                _t2 = _t2.replace("void newCharacter(World& g) {", _eq_helper + "void newCharacter(World& g) {", 1)
+                _t2 = _t2.replace(
+                    "    if (!g.wizard) {\n"
+                    "        // สวมใส่: ดาบ โล่ หมวก เกราะ กางเกง ถุงมือ รองเท้า (ช่อง 0-6)\n"
+                    "        int gear[7] = { 1, 6 * 32, 7 * 32, 8 * 32, 9 * 32, 10 * 32, 11 * 32 };\n"
+                    "        if (g.cls == 2) { gear[0] = 4 * 32; gear[1] = 4 * 32 + 15; }   // เอลฟ์: ธนู + ลูกธนู\n"
+                    "        for (int i = 0; i < 7; i++) {\n"
+                    "            if (g.cls == 3 && i == 2) continue;          // Magic Gladiator ไม่สวมหมวก\n"
+                    "            g.inv[i] = { true, gear[i], 0, 30 };\n"
+                    "        }\n"
+                    "        for (int group = 1; group <= 5; group++) give(g, group, 0, 30);   // ขวาน กระบอง หอก ธนู ไม้เท้า\n"
+                    "    }",
+                    "    equipClass380(g);",
+                    1
+                )
+                # Also auto-upgrade existing saves that don't yet have a C3 wing equipped in slot 7
+                _t2 = _t2.replace(
+                    "        memcpy(g.inv, d.inv, sizeof(g.inv));\n    }",
+                    "        memcpy(g.inv, d.inv, sizeof(g.inv));\n        if (!g.inv[7].used || !(g.inv[7].type & 0x4000)) equipClass380(g);\n    }",
+                    1
+                )
+                _mp2_fx.write_text(_t2, encoding="utf-8")
+                print("Patched mu_part2.h: all 7 classes equipped with Level 380 set + C3 wing + class weapon")
+        # Match original Season 6 skill ranges/AoE & fix 0xDB melee drop + missing class buffs in mu_part3.h
+        _mp3_sk = pathlib.Path("app/src/main/cpp/mu_part3.h")
+        if _mp3_sk.exists():
+            _t3s = _mp3_sk.read_text(encoding="utf-8")
+            if "int skillRange(" not in _t3s:
+                _rng_fn = (
+                    "// Original MU Online Season 6 (Skill.txt) cast range in tiles\n"
+                    "int skillRange(int id) {\n"
+                    "    switch (id) {\n"
+                    "        // DK / MG melee\n"
+                    "        case 19: case 20: case 21: case 22: case 23: return 2;\n"
+                    "        case 41: return 2;   // Twisting Slash\n"
+                    "        case 42: return 3;   // Rageful Blow\n"
+                    "        case 43: return 2;   // Death Stab\n"
+                    "        case 47: return 3;   // Impale\n"
+                    "        case 55: return 3;   // Fire Slash\n"
+                    "        case 56: return 6;   // Power Slash\n"
+                    "        case 232: return 3;  // Strike of Destruction\n"
+                    "        case 236: return 6;  // Flame Strike\n"
+                    "        case 237: return 6;  // Gigantic Storm\n"
+                    "        // DW / MG magic\n"
+                    "        case 1: case 2: case 3: case 4: case 5: case 6: case 7: case 8:\n"
+                    "        case 9: case 10: case 11: case 12: case 13: case 14: case 15:\n"
+                    "        case 17: case 38: case 39: case 40: case 233: return 6;\n"
+                    "        case 16: return 6;   // Soul Barrier\n"
+                    "        // Elf\n"
+                    "        case 24: case 26: case 27: case 28: case 30: case 52: case 77: case 234: case 235: return 6;\n"
+                    "        case 51: return 8;   // Ice Arrow\n"
+                    "        // DL\n"
+                    "        case 61: case 62: case 64: case 65: case 66: case 78: case 238: return 6;\n"
+                    "        // Summoner\n"
+                    "        case 214: case 215: case 216: case 217: case 218: case 219:\n"
+                    "        case 221: case 222: case 223: case 224: case 225: case 230: return 6;\n"
+                    "        // Rage Fighter\n"
+                    "        case 260: case 261: case 262: case 263: return 3;\n"
+                    "        case 264: return 4;  // Dragon Lore\n"
+                    "        case 265: return 6;  // Dragon Slasher\n"
+                    "        case 266: case 267: case 268: return 6; // RF buffs\n"
+                    "        default: return 6;\n"
+                    "    }\n"
+                    "}\n"
+                    "// Original Season 6 AoE splash radius around cast point (tiles)\n"
+                    "int skillArea(int id) {\n"
+                    "    switch (id) {\n"
+                    "        case 41: return 2;   // Twisting Slash\n"
+                    "        case 42: return 3;   // Rageful Blow\n"
+                    "        case 43: return 2;   // Death Stab\n"
+                    "        case 10: case 14: case 39: case 40: case 237: return 4; // Hellfire/Inferno/IceStorm/Nova/Gigantic\n"
+                    "        case 9: case 12: case 13: case 38: case 56: case 78: case 215: case 230: case 236: return 4;\n"
+                    "        case 264: return 4;  // Dragon Lore\n"
+                    "        default: return 3;\n"
+                    "    }\n"
+                    "}\n"
+                )
+                _t3s = _t3s.replace("int skillCost(int id) {", _rng_fn + "int skillCost(int id) {", 1)
+                # 1) 0x19: use exact skillRange(sk) instead of hardcoded 7 + handle all class buffs
+                _t3s = _t3s.replace(
+                    "&& near(g.hx, g.hy, g.mob[i].x, g.mob[i].y, 7);\n"
+                    "            if (!ok) { int n = nearestMob(g, 7); if (n >= 0) key = n; }",
+                    "&& near(g.hx, g.hy, g.mob[i].x, g.mob[i].y, skillRange((d[3] << 8) | d[4]));\n"
+                    "            if (!ok) { int _sr = skillRange((d[3] << 8) | d[4]); int n = nearestMob(g, _sr); if (n >= 0) key = n; }",
+                    1
+                )
+                _t3s = _t3s.replace(
+                    "else if (sk == 27 || sk == 16) g.defUntil = t + 60000;   // Greater Defense / Soul Barrier\n"
+                    "        else if (sk == 28) g.dmgUntil = t + 60000;                 // Greater Damage",
+                    "else if (sk == 27 || sk == 16 || sk == 48 || sk == 217 || sk == 266 || sk == 267) g.defUntil = t + 60000;\n"
+                    "        else if (sk == 28 || sk == 64 || sk == 218 || sk == 268) g.dmgUntil = t + 60000;",
+                    1
+                )
+                # 2) 0x1E: hit ALL mobs within skillArea(sk) (up to 12) even when tkey is valid
+                _old_1e = (
+                    "        if (ti >= 0 && ti < spawnCount() && g.mob[ti].hp > 0 && g_spawns[ti].map == g.map) hitMob(fd, g, tkey, dmg);\n"
+                    "        else {\n"
+                    "            int hits = 0;\n"
+                    "            for (int mi = 0; mi < (int)g.mob.size() && hits < 5; mi++) {\n"
+                    "                const auto& m = g.mob[mi]; const auto& s = g_spawns[mi];\n"
+                    "                if (s.map == g.map && m.hp > 0 && std::abs((int)m.x - (int)sx) <= 5 && std::abs((int)m.y - (int)sy) <= 5) {\n"
+                    "                    hitMob(fd, g, KEY_BASE + mi, dmg); hits++;\n"
+                    "                }\n"
+                    "            }\n"
+                    "        }"
+                )
+                _new_1e = (
+                    "        int _ar = skillArea(sk), hits = 0;\n"
+                    "        if (ti >= 0 && ti < spawnCount() && g.mob[ti].hp > 0 && g_spawns[ti].map == g.map\n"
+                    "            && near(g.hx, g.hy, g.mob[ti].x, g.mob[ti].y, skillRange(sk) + 2)) { hitMob(fd, g, tkey, dmg); hits++; }\n"
+                    "        for (int mi = 0; mi < (int)g.mob.size() && hits < 12; mi++) {\n"
+                    "            if (mi == ti) continue;\n"
+                    "            const auto& m = g.mob[mi]; const auto& s = g_spawns[mi];\n"
+                    "            if (s.map == g.map && m.hp > 0 && std::abs((int)m.x - (int)sx) <= _ar && std::abs((int)m.y - (int)sy) <= _ar) {\n"
+                    "                hitMob(fd, g, KEY_BASE + mi, dmg); hits++;\n"
+                    "            }\n"
+                    "        }"
+                )
+                assert _old_1e in _t3s, "0x1E block not found in mu_part3.h"
+                _t3s = _t3s.replace(_old_1e, _new_1e, 1)
+                # 3) 0xDB: do NOT drop melee 0xDB packets arriving ~80ms after 0x1E due to castOk cooldown
+                _old_db = (
+                    "        bool melee = (sk >= 19 && sk <= 23) || (sk >= 41 && sk <= 44);\n"
+                    "        if (melee && !castOk(fd, g, sk)) return;\n"
+                    "        int power = useEnergy(g, sk) ? 35 + (g.ene - baseEne(g)) / 6 : 25 + (g.str - baseStr(g)) / 6;\n"
+                    "        for (int i = 0; i < count && 9 + 3 * i + 1 < len; i++)\n"
+                    "            hitMob(fd, g, (d[9 + 3 * i] << 8) | d[10 + 3 * i], power);"
+                )
+                _new_db = (
+                    "        int _dbr = skillRange(sk) + 2;\n"
+                    "        int power = useEnergy(g, sk) ? 35 + (g.ene - baseEne(g)) / 6 : 25 + (g.str - baseStr(g)) / 6;\n"
+                    "        for (int i = 0; i < count && 9 + 3 * i + 1 < len; i++) {\n"
+                    "            int _mk = (d[9 + 3 * i] << 8) | d[10 + 3 * i], _mi = _mk - KEY_BASE;\n"
+                    "            if (_mi >= 0 && _mi < spawnCount() && g_spawns[_mi].map == g.map && g.mob[_mi].hp > 0\n"
+                    "                && near(g.hx, g.hy, g.mob[_mi].x, g.mob[_mi].y, _dbr)) hitMob(fd, g, _mk, power);\n"
+                    "        }"
+                )
+                assert _old_db in _t3s, "0xDB block not found in mu_part3.h"
+                _t3s = _t3s.replace(_old_db, _new_db, 1)
+                _mp3_sk.write_text(_t3s, encoding="utf-8")
+                print("Patched mu_part3.h: original S6 skillRange/skillArea + class buffs + 0xDB melee fix")
         # Update built-in offline server (mu_part1.h & mu_part3.h) for Season 6 + Create/Delete Character
         _mp1_chk = pathlib.Path("app/src/main/cpp/mu_part1.h")
         _is_clean_s6 = _mp1_chk.exists() and "LouisEmulator/Main5.2" in _mp1_chk.read_text(encoding="utf-8", errors="ignore")
@@ -4314,6 +4553,24 @@ jobs:
         new_lg = '        Button lg = new Button(this);\n        lg.setText("บั๊ก");\n        lg.setTextColor(0xFFFFE082);\n        lg.setTextSize(14);\n        lg.setTypeface(null, android.graphics.Typeface.BOLD);\n        lg.setMinWidth((int)(84 * dp));\n        lg.setMinHeight((int)(46 * dp));\n        lg.setPadding((int)(18 * dp), (int)(10 * dp), (int)(18 * dp), (int)(10 * dp));\n        android.graphics.drawable.GradientDrawable lgBg = new android.graphics.drawable.GradientDrawable();\n        lgBg.setColor(0xCC0D1016);\n        lgBg.setCornerRadius(9 * dp);\n        lgBg.setStroke((int)(1.5f * dp), 0xFFD4AF37);\n        lg.setBackground(lgBg);'
         assert old_lg in s, "Log button not found in MainActivity.java"
         s = s.replace(old_lg, new_lg, 1)
+        _cl_old = 'if (log.length() > 40000) log = log.substring(log.length() - 40000);'
+        _cl_new = (
+            'if (log.length() > 30000) log = log.substring(log.length() - 30000); '
+            'try { java.io.File _df = new java.io.File(getFilesDir(), "mu_debug.log"); '
+            'if (_df.exists() && _df.length() > 0) { '
+            'java.lang.StringBuilder _sb = new java.lang.StringBuilder(); '
+            '_sb.append(log).append("\\n=== mu_debug.log (").append(_df.length()).append(" bytes) ===\\n"); '
+            'long _skip = _df.length() > 20000 ? _df.length() - 20000 : 0; '
+            'java.io.FileInputStream _fis = new java.io.FileInputStream(_df); '
+            'if (_skip > 0) _fis.skip(_skip); '
+            'java.util.Scanner _ds = new java.util.Scanner(_fis, "UTF-8").useDelimiter("\\\\A"); '
+            'if (_ds.hasNext()) _sb.append(_ds.next()); _fis.close(); log = _sb.toString(); '
+            '} else { log = log + "\\n=== mu_debug.log: empty ==="; } '
+            '} catch (Exception _de) { log = log + "\\n=== mu_debug.log err: " + _de.getMessage() + " ==="; }'
+        )
+        assert _cl_old in s, "copyLog anchor not found in MainActivity.java"
+        s = s.replace(_cl_old, _cl_new, 1)
+        s = s.replace('"คัดลอก log เกมแล้ว"', '"คัดลอกรายงานบั๊กทั้งหมดแล้ว"', 1)
         # Warp Style 1: Categorized Tabs + 3-column dark-gold cards (no images)
         old_warp = """                    new AlertDialog.Builder(MainActivity.this)
                             .setTitle("วาร์ปไปเมือง")
@@ -4535,6 +4792,93 @@ jobs:
         EOF
     - name: Build APK
       run: set -o pipefail; gradle :app:assembleDebug --no-daemon 2>&1 | tee gradle_build.log
+    - name: Automated S6 logic self-test
+      if: always()
+      run: |
+        mkdir -p report
+        python3 - << 'PYTEST'
+        import pathlib, re
+        res = []
+        fails = 0
+        def chk(name, ok, detail=""):
+            global fails
+            if not ok: fails += 1
+            res.append(f"{'PASS' if ok else 'FAIL'}: {name}" + (f" ({detail})" if detail else ""))
+
+        mp1 = pathlib.Path("app/src/main/cpp/mu_part1.h").read_text(encoding="utf-8", errors="ignore") if pathlib.Path("app/src/main/cpp/mu_part1.h").exists() else ""
+        mp2 = pathlib.Path("app/src/main/cpp/mu_part2.h").read_text(encoding="utf-8", errors="ignore") if pathlib.Path("app/src/main/cpp/mu_part2.h").exists() else ""
+        mp3 = pathlib.Path("app/src/main/cpp/mu_part3.h").read_text(encoding="utf-8", errors="ignore") if pathlib.Path("app/src/main/cpp/mu_part3.h").exists() else ""
+        gh  = pathlib.Path("app/src/main/cpp/mu_gates.h").read_text(encoding="utf-8", errors="ignore") if pathlib.Path("app/src/main/cpp/mu_gates.h").exists() else ""
+        ms  = pathlib.Path("app/src/main/cpp/mu_server.cpp").read_text(encoding="utf-8", errors="ignore") if pathlib.Path("app/src/main/cpp/mu_server.cpp").exists() else ""
+        ws1 = pathlib.Path("app/src/main/cpp/win32_shim.h").read_text(encoding="utf-8", errors="ignore") if pathlib.Path("app/src/main/cpp/win32_shim.h").exists() else ""
+        ma_p = pathlib.Path("app/src/main/java/com/example/mygame/MainActivity.java")
+        ma  = ma_p.read_text(encoding="utf-8", errors="ignore") if ma_p.exists() else ""
+
+        # A. Warp points vs gates
+        m_srv = re.search(r"const Town TOWNS\[\] = \{(.*?)\};", mp1, re.S)
+        towns = [(int(m), int(x), int(y)) for m, x, y in re.findall(r"\{(\d+),\s*(\d+),\s*(\d+)\}", m_srv.group(1))] if m_srv else []
+        gates = [tuple(int(v) for v in g) for g in re.findall(r"\{(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+)\}", gh)]
+        gate_ids = {g[0] for g in gates}
+        traps = [i for i, (m, x, y) in enumerate(towns) if any(g[1] == 1 and g[2] == m and g[3] <= x <= g[5] and g[4] <= y <= g[6] for g in gates)]
+        edges = [i for i, (m, x, y) in enumerate(towns) if x < 5 or y < 5 or x > 250 or y > 250]
+        bad_gates = [g[0] for g in gates if g[1] == 1 and g[7] not in gate_ids]
+        chk("Warp towns count >= 50", len(towns) >= 50, f"count={len(towns)}")
+        chk("No warp lands on exit gate", len(traps) == 0, f"traps={traps}")
+        chk("No warp near map edge", len(edges) == 0, f"edges={edges}")
+        chk("All exit gates have valid target", len(bad_gates) == 0, f"bad={bad_gates}")
+
+        # B. 380 set + C3 wing + S6_ITEM
+        chk("addItem supports S6_ITEM (0x4000)", "it.type & 0x4000" in mp1)
+        chk("equipClass380 covers all 7 classes", all(f"g.cls == {c}" in mp2 for c in range(7)))
+        chk("MG skips helm rule", "g.cls != 3" in mp2)
+        chk("Auto-upgrade old saves without C3 wing", "!(g.inv[7].type & 0x4000)" in mp2)
+
+        # C. Skills & ranges & buffs
+        chk("skillRange() present", "int skillRange(" in mp3)
+        chk("skillArea() present", "int skillArea(" in mp3)
+        chk("0x1E hits AoE up to 12 targets", "hits < 12" in mp3)
+        chk("0xDB melee castOk drop removed", "if (melee && !castOk" not in mp3)
+        chk("Class buffs 48/64/217/218/266/267/268 handled", all(f"sk == {b}" in mp3 for b in (48, 64, 217, 218, 266, 267, 268)))
+
+        # D. Diagnostics & crash logger
+        chk("Crash handler installed in mu_server.cpp", "mu_install_crash_handler()" in ms)
+        chk("Missing file logger in win32_shim.h", "[MISSING]" in ws1)
+        chk("Unknown packet hex logger in mu_part3.h", "[UNK_PKT]" in mp3)
+        chk("copyLog reads mu_debug.log", "=== mu_debug.log (" in ma)
+
+        # E. Java brace/paren sanity
+        def strip_java(s):
+            out, i, n = [], 0, len(s)
+            while i < n:
+                c = s[i]
+                if c == "/" and i+1 < n and s[i+1] == "/":
+                    while i < n and s[i] != "\n": i += 1
+                elif c == "/" and i+1 < n and s[i+1] == "*":
+                    i += 2
+                    while i+1 < n and not (s[i] == "*" and s[i+1] == "/"): i += 1
+                    i += 2
+                elif c == '"':
+                    i += 1
+                    while i < n and s[i] != '"':
+                        i += 2 if s[i] == "\\" else 1
+                    i += 1
+                elif c == "'":
+                    i += 1
+                    while i < n and s[i] != "'":
+                        i += 2 if s[i] == "\\" else 1
+                    i += 1
+                else:
+                    out.append(c); i += 1
+            return "".join(out)
+        jc = strip_java(ma) if ma else ""
+        chk("MainActivity.java brace balance == 0", jc.count("{") - jc.count("}") == 0, f"diff={jc.count('{')-jc.count('}')}")
+        chk("MainActivity.java paren balance == 0", jc.count("(") - jc.count(")") == 0, f"diff={jc.count('(')-jc.count(')')}")
+
+        header = f"=== AUTO SELF-TEST: {len(res)-fails}/{len(res)} PASS, {fails} FAIL ==="
+        report = header + "\n" + "\n".join(res) + "\n"
+        pathlib.Path("report/auto_test.txt").write_text(report, encoding="utf-8")
+        print(report)
+        PYTEST
     - uses: actions/upload-artifact@v4
       if: always()
       with:
