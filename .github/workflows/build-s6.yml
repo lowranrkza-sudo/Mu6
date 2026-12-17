@@ -73,6 +73,9 @@ jobs:
         #ifndef PBG_ADD_NEWCHAR_MONK_SKILL
         #define PBG_ADD_NEWCHAR_MONK_SKILL
         #endif
+        #ifndef hanguo_check3
+        #define hanguo_check3() ((void)0)
+        #endif
         #define IN
         #define OUT
         #define INOUT
@@ -652,6 +655,41 @@ jobs:
                   ln = f'{pre}{q1}{n}{q2}{post}\n'; chg = True
               out.append(ln)
             if chg: open(fp, "w", encoding="utf-8").writelines(out)
+        # Fix legacy global calls exposed when PBG_ADD_NEWCHAR_MONK* is enabled in LouisEmulator/Main5.2
+        _rf_char_files = [
+          "NewUICharacterInfoWindow.cpp", "GMHellas.cpp", "ZzzAI.cpp", "NewUIHotKey.cpp",
+          "ZzzCharacter.cpp", "NewUIBloodCastleEnter.cpp", "NewUIMainFrameWindow.cpp",
+          "NewUIEnterDevilSquare.cpp", "NewUIMoveCommandWindow.cpp", "ZzzObject.cpp",
+          "ZzzInventory.cpp", "NewUIMyInventory.cpp", "ZzzInfomation.cpp",
+        ]
+        for _rf_name in _rf_char_files:
+          _rf_p = os.path.join(s, _rf_name)
+          if not os.path.exists(_rf_p): continue
+          _rt = open(_rf_p, encoding="utf-8", errors="ignore").read()
+          _rt2 = re.sub(r"(?<![\w.>:\\])GetBaseClass\s*\(", "gCharacterManager.GetBaseClass(", _rt)
+          _rt2 = re.sub(r"(?<![\w.>:\\])GetCharacterClass\s*\(", "gCharacterManager.GetCharacterClass(", _rt2)
+          if _rf_name == "ZzzInventory.cpp":
+            _rt2 = re.sub(r"(?<![\w.>:\\])GetSkillInformation\s*\(", "gSkillManager.GetSkillInformation(", _rt2)
+          if _rt2 != _rt: open(_rf_p, "w", encoding="utf-8").write(_rt2)
+        _ms_p = os.path.join(s, "MonkSystem.cpp")
+        if os.path.exists(_ms_p):
+          _mt = open(_ms_p, encoding="utf-8", errors="ignore").read()
+          _mt = re.sub(r"(?<![\w.>:\\])AccessModel\s*\(", "gLoadData.AccessModel(", _mt)
+          _mt = re.sub(r"(?<![\w.>:\\])OpenTexture\s*\(", "gLoadData.OpenTexture(", _mt)
+          open(_ms_p, "w", encoding="utf-8").write(_mt)
+        _zi_p = os.path.join(s, "ZzzInterface.cpp")
+        if os.path.exists(_zi_p):
+          _zt = open(_zi_p, encoding="utf-8", errors="ignore").read()
+          _zt = re.sub(r"(?<![\w.>:\\])InBloodCastle\s*\(", "gMapManager.InBloodCastle(", _zt)
+          _zt = re.sub(r"(?<![\w.>:\\])CheckSkillDelay\s*\(", "gSkillManager.CheckSkillDelay(", _zt)
+          _zt = re.sub(r"(?<![\w.>:\\])GetSkillInformation\s*\(", "gSkillManager.GetSkillInformation(", _zt)
+          open(_zi_p, "w", encoding="utf-8").write(_zt)
+        _sm_p = os.path.join(s, "SkillManager.cpp")
+        if os.path.exists(_sm_p):
+          _st = open(_sm_p, encoding="utf-8", errors="ignore").read()
+          if "extern bool CheckAttack();" not in _st:
+            _st = "extern bool CheckAttack();\n" + _st
+            open(_sm_p, "w", encoding="utf-8").write(_st)
         for h in ["WinSock2.h","winsock2.h","Windows.h","windows.h","Windowsx.h","windowsx.h","mmsystem.h","MMSystem.h","Mmsystem.h","process.h","tchar.h","TCHAR.H","shlwapi.h","Shlwapi.h","shellapi.h","ShellAPI.h","commctrl.h","CommCtrl.h","commdlg.h","CommDlg.h","direct.h","io.h","conio.h","zmouse.h","CRTDBG.h","crtdbg.h","DbgHelp.h","dbghelp.h","atlbase.h","dshow.h","Wininet.h","wininet.h","Public.h","sys/timeb.h","IPHlpApi.h","ddraw.h","tlhelp32.h","imm.h","eh.h","objbase.h","mmreg.h","dsound.h","UrlMon.h","dinput.h","dmusicc.h","imagehlp.h"]:
           open(f"stubs/{h}", "w").write("#pragma once\n")
         open("stubs/VECTOR", "w").write("#pragma once\n#include <vector>\n")
