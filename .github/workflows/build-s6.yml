@@ -674,15 +674,24 @@ jobs:
         _ms_p = os.path.join(s, "MonkSystem.cpp")
         if os.path.exists(_ms_p):
           _mt = open(_ms_p, encoding="utf-8", errors="ignore").read()
+          if "LoadData.h" not in _mt: _mt = "#include \"LoadData.h\"\n" + _mt
           _mt = re.sub(r"(?<![\w.>:\\])AccessModel\s*\(", "gLoadData.AccessModel(", _mt)
           _mt = re.sub(r"(?<![\w.>:\\])OpenTexture\s*\(", "gLoadData.OpenTexture(", _mt)
           open(_ms_p, "w", encoding="utf-8").write(_mt)
+        _zc_p = os.path.join(s, "ZzzCharacter.cpp")
+        if os.path.exists(_zc_p):
+          _ct = open(_zc_p, encoding="utf-8", errors="ignore").read()
+          _ct2 = re.sub(r"(?<![\w.>:\\])IsThirdClass\s*\(", "gCharacterManager.IsThirdClass(", _ct)
+          if _ct2 != _ct: open(_zc_p, "w", encoding="utf-8").write(_ct2)
         _zi_p = os.path.join(s, "ZzzInterface.cpp")
         if os.path.exists(_zi_p):
           _zt = open(_zi_p, encoding="utf-8", errors="ignore").read()
           _zt = re.sub(r"(?<![\w.>:\\])InBloodCastle\s*\(", "gMapManager.InBloodCastle(", _zt)
+          _zt = re.sub(r"(?<![\w.>:\\])InChaosCastle\s*\(", "gMapManager.InChaosCastle(", _zt)
           _zt = re.sub(r"(?<![\w.>:\\])CheckSkillDelay\s*\(", "gSkillManager.CheckSkillDelay(", _zt)
           _zt = re.sub(r"(?<![\w.>:\\])GetSkillInformation\s*\(", "gSkillManager.GetSkillInformation(", _zt)
+          _zt = re.sub(r"(?<![\w.>:\\])GetSkillDistance\s*\(", "gSkillManager.GetSkillDistance(", _zt)
+          _zt = re.sub(r"(?<![\w.>:\\])GetBaseClass\s*\(", "gCharacterManager.GetBaseClass(", _zt)
           open(_zi_p, "w", encoding="utf-8").write(_zt)
         _sm_p = os.path.join(s, "SkillManager.cpp")
         if os.path.exists(_sm_p):
