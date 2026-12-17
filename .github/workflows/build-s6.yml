@@ -674,9 +674,12 @@ jobs:
         _ms_p = os.path.join(s, "MonkSystem.cpp")
         if os.path.exists(_ms_p):
           _mt = open(_ms_p, encoding="utf-8", errors="ignore").read()
-          if "LoadData.h" not in _mt: _mt = "#include \"LoadData.h\"\n" + _mt
+          for _inc in ("LoadData.h", "SkillManager.h", "CharacterManager.h", "MapManager.h"):
+            if _inc not in _mt: _mt = f"#include \"{_inc}\"\n" + _mt
           _mt = re.sub(r"(?<![\w.>:\\])AccessModel\s*\(", "gLoadData.AccessModel(", _mt)
           _mt = re.sub(r"(?<![\w.>:\\])OpenTexture\s*\(", "gLoadData.OpenTexture(", _mt)
+          _mt = re.sub(r"(?<![\w.>:\\])GetBaseClass\s*\(", "gCharacterManager.GetBaseClass(", _mt)
+          _mt = re.sub(r"(?<![\w.>:\\])InChaosCastle\s*\(", "gMapManager.InChaosCastle(", _mt)
           open(_ms_p, "w", encoding="utf-8").write(_mt)
         _zc_p = os.path.join(s, "ZzzCharacter.cpp")
         if os.path.exists(_zc_p):
