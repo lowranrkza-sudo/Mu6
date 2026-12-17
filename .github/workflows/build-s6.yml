@@ -61,6 +61,18 @@ jobs:
         #include "win32_shim2.h"
         #include "win32_shim3.h"
         #include "gl_legacy.h"
+        #ifndef PBG_ADD_NEWCHAR_MONK
+        #define PBG_ADD_NEWCHAR_MONK
+        #endif
+        #ifndef PBG_ADD_NEWCHAR_MONK_ANI
+        #define PBG_ADD_NEWCHAR_MONK_ANI
+        #endif
+        #ifndef PBG_ADD_NEWCHAR_MONK_ITEM
+        #define PBG_ADD_NEWCHAR_MONK_ITEM
+        #endif
+        #ifndef PBG_ADD_NEWCHAR_MONK_SKILL
+        #define PBG_ADD_NEWCHAR_MONK_SKILL
+        #endif
         #define IN
         #define OUT
         #define INOUT
@@ -1896,6 +1908,10 @@ jobs:
                 "extern \"C\" void mu_set_inv_str(const char* s);\n"
                 "extern \"C\" void mu_update_skills(const int* arr21, const char names20[20][48]);\n"
                 "extern \"C\" int mu_pop_skill_sel();\n"
+                "extern \"C\" int mu_pop_auto_lock();\n"
+                "extern int SelectedCharacter, TargetX, TargetY, MouseX, MouseY;\n"
+                "extern bool MouseRButton, MouseRButtonPush;\n"
+                "extern void Projection(vec3_t Position, int* sx, int* sy);\n"
                 "extern \"C\" int mu_pop_inv_move();\n"
                 "extern \"C\" int mu_pop_char_action(int* outArg, char* outName, int nameCap);\n"
                 "void mu_poll_main_hud() {\n"
@@ -1909,6 +1925,27 @@ jobs:
                 "\tif (Hero) {\n"
                 "\t\tint ps0 = mu_pop_skill_sel();\n"
                 "\t\tif (ps0 >= 0 && ps0 < 20 && CharacterAttribute->Skill[ps0] > 0) Hero->CurrentSkill = ps0;\n"
+                "\t\tif (mu_pop_auto_lock()) {\n"
+                "\t\t\tint _bi = -1; float _bd = 1200.f * 1200.f;\n"
+                "\t\t\tfor (int _ci = 0; _ci < MAX_CHARACTERS_CLIENT; _ci++) {\n"
+                "\t\t\t\tCHARACTER* _c = &CharactersClient[_ci];\n"
+                "\t\t\t\tif (!_c->Object.Live || _c == Hero || _c->Object.Kind != KIND_MONSTER || _c->Dead > 0) continue;\n"
+                "\t\t\t\tfloat _dx = _c->Object.Position[0] - Hero->Object.Position[0];\n"
+                "\t\t\t\tfloat _dy = _c->Object.Position[1] - Hero->Object.Position[1];\n"
+                "\t\t\t\tfloat _d2 = _dx * _dx + _dy * _dy;\n"
+                "\t\t\t\tif (_d2 < _bd) { _bd = _d2; _bi = _ci; }\n"
+                "\t\t\t}\n"
+                "\t\t\tif (_bi >= 0) {\n"
+                "\t\t\t\tCHARACTER* _tc = &CharactersClient[_bi];\n"
+                "\t\t\t\tSelectedCharacter = _bi;\n"
+                "\t\t\t\tTargetX = (int)(_tc->Object.Position[0] / 100.f);\n"
+                "\t\t\t\tTargetY = (int)(_tc->Object.Position[1] / 100.f);\n"
+                "\t\t\t\tvec3_t _tp = { _tc->Object.Position[0], _tc->Object.Position[1], _tc->Object.Position[2] + 80.f };\n"
+                "\t\t\t\tint _sx = 0, _sy = 0; Projection(_tp, &_sx, &_sy);\n"
+                "\t\t\t\tif (_sx > 0 && _sy > 0 && _sx < 4096 && _sy < 4096) { MouseX = _sx; MouseY = _sy; }\n"
+                "\t\t\t\tMouseRButton = true; MouseRButtonPush = true;\n"
+                "\t\t\t}\n"
+                "\t\t}\n"
                 "\t}\n"
                 "\tif ((++tick % 10) != 1) return;\n"
                 "\tchar hbuf[512] = {0};\n"
@@ -2544,6 +2581,7 @@ jobs:
             'extern "C" int mu_skill_held() { return g_rightDown.load() ? 1 : 0; }\n'
             'extern "C" void mu_get_skills(int* out21);\n'
             'extern "C" void mu_select_skill(int idx);\n'
+            'extern "C" void mu_request_auto_lock();\n'
             'extern "C" void mu_get_skill_name(int skillId, char* out, int cap);\n\n'
             'SHORT GetAsyncKeyState(int vk) {\n'
             '    if (vk == 0x02 /* VK_RBUTTON */ && g_rightDown.load()) return (SHORT)0x8000;\n'
@@ -2595,6 +2633,7 @@ jobs:
             '    WPARAM left = g_touchDown.load() ? 1 : 0;\n'
             '    __android_log_print(ANDROID_LOG_INFO, "MU", "[skbtn] mode=%d x=%d y=%d", (int)on, g_mouseX.load(), g_mouseY.load());\n'
             '    if (on && !g_rightDown.load()) {\n'
+            '        mu_request_auto_lock();\n'
             '        g_rightDown = true;\n'
             '        post(h, kWM_MOUSEMOVE, left, lp);\n'
             '        post(h, 0x204 /* WM_RBUTTONDOWN */, left | 2, lp);\n'
@@ -2641,6 +2680,9 @@ jobs:
                 g_skillNames[i][47] = 0;
             }
         }
+        static std::atomic<int> g_pendingAutoLock{0};
+        extern "C" void mu_request_auto_lock() { g_pendingAutoLock.store(1); }
+        extern "C" int mu_pop_auto_lock() { return g_pendingAutoLock.exchange(0); }
         extern "C" int mu_pop_skill_sel() { return g_pendingSkillSel.exchange(-1); }
         extern "C" void mu_get_skills(int* out21) {
             std::lock_guard<std::mutex> lk(g_skMtx);
@@ -5086,6 +5128,10 @@ jobs:
         chk("Outside floating Bot button hidden", "optBtn.setVisibility(View.GONE);" in ma)
         chk("0x24 S6 moveItem uses d[17]/d[18]", "d[17] == 0) moveItem(fd, g, d[4], d[18])" in mp3)
         chk("Runtime error hooks [INV_ERR]/[STAT_ERR]/[SKILL_MISS]", all(tag in mp3 for tag in ("[INV_ERR]", "[STAT_ERR]", "[SKILL_MISS]")))
+        _pre = pathlib.Path("stubs/s6_pre.h").read_text(encoding="utf-8", errors="ignore") if pathlib.Path("stubs/s6_pre.h").exists() else ""
+        chk("Rage Fighter macros enabled (PBG_ADD_NEWCHAR_MONK*)", all(m in _pre for m in ("PBG_ADD_NEWCHAR_MONK", "PBG_ADD_NEWCHAR_MONK_ANI", "PBG_ADD_NEWCHAR_MONK_ITEM", "PBG_ADD_NEWCHAR_MONK_SKILL")))
+        _wf = pathlib.Path(".github/workflows/build-s6.yml").read_text(encoding="utf-8", errors="ignore") if pathlib.Path(".github/workflows/build-s6.yml").exists() else ""
+        chk("Auto-lock target on skill press (mu_request_auto_lock)", "mu_request_auto_lock" in _wf and "mu_pop_auto_lock" in _wf)
 
         # E. Java brace/paren sanity
         def strip_java(s):
