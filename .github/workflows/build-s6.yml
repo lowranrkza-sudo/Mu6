@@ -3840,6 +3840,8 @@ jobs:
                         if (imm != null) imm.showSoftInput(view, android.view.inputmethod.InputMethodManager.SHOW_FORCED);
                     }
                 });
+            }
+        });
         topPills[5].setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 topSubMenu.setVisibility(View.GONE);
