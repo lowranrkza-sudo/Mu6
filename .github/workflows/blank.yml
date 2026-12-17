@@ -1,0 +1,433 @@
+name: Build Season 6 APK
+'on':
+  workflow_dispatch: null
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@v4
+    - name: Auto-extract starter zip if present
+      run: |
+        if [ -f "Mu6-clean-starter.zip" ] && [ ! -f "app/src/main/cpp/mu_part1.h" ]; then
+          echo "Found Mu6-clean-starter.zip — extracting starter files..."
+          unzip -o Mu6-clean-starter.zip -x ".github/*"
+        elif [ -f "Mu6-clean-starter.zip" ]; then
+          echo "Starter files already exist; skipping zip extraction."
+        else
+          echo "No Mu6-clean-starter.zip found."
+        fi
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: 17
+    - uses: gradle/actions/setup-gradle@v4
+      with:
+        gradle-version: '8.9'
+    - name: Clone LouisEmulator/Main5.2
+      run: |
+        git clone --depth 1 --filter=blob:none --sparse https://github.com/LouisEmulator/Main5.2.git s6-src
+        git -C s6-src sparse-checkout set "Source Main 5.2/source" "Source Main 5.2/dependencies/include"
+    - name: Build libjpeg-turbo (arm64-v8a)
+      run: |
+        NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}"
+        git clone --depth 1 --branch 3.0.4 https://github.com/libjpeg-turbo/libjpeg-turbo jpeg-src
+        cmake -S jpeg-src -B jpeg-build \
+          -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+          -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
+          -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+          -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_INSTALL_PREFIX="$PWD/jpeg-out" \
+          -DCMAKE_INSTALL_LIBDIR=lib -DENABLE_SHARED=0 -DWITH_TURBOJPEG=0 -DWITH_JPEG8=1
+        cmake --build jpeg-build -j"$(nproc)"
+        cmake --install jpeg-build
+    - name: Create s6_pre.h
+      run: |
+        mkdir -p stubs/GL stubs/gl stubs/sys
+        cat << 'EOF' > stubs/s6_pre.h
+        #pragma once
+        #include <cstdint>
+        #include <cerrno>
+        #include <pthread.h>
+        #include "win32_shim.h"
+        #include "win32_shim2.h"
+        #include "win32_shim3.h"
+        #include "gl_legacy.h"
+        #define IN
+        #define OUT
+        #define INOUT
+        #define OPTIONAL
+        #define CONST const
+        #define __forceinline inline
+        #define __int64 long long
+        #define TEXT(x) x
+        #define _T(x) x
+        typedef char TCHAR, *LPTSTR, *PCHAR;
+        typedef const char *LPCTSTR;
+        typedef wchar_t WCHAR, *LPWSTR;
+        typedef const WCHAR *LPCWSTR;
+        typedef void *PVOID, *HHOOK, *HINTERNET;
+        typedef const void *PCVOID;
+        typedef unsigned char *PBYTE;
+        typedef unsigned short *PWORD;
+        typedef unsigned int *PDWORD;
+        typedef int *PINT;
+        typedef uintptr_t ULONG_PTR, DWORD_PTR, UINT_PTR;
+        typedef intptr_t INT_PTR;
+        typedef pthread_mutex_t CRITICAL_SECTION, *LPCRITICAL_SECTION;
+        #define CP_UTF8 65001
+        #define itoa _itoa
+        #define ltoa(v,b,r) _itoa((int)(v),(b),(r))
+        #define WSAGetLastError() errno
+        #define WSAEWOULDBLOCK EWOULDBLOCK
+        #define WH_CBT 5
+        #define HKEY_CLASSES_ROOT ((HKEY)0x80000000)
+        #define HKEY_CURRENT_USER ((HKEY)0x80000001)
+        #define HKEY_LOCAL_MACHINE ((HKEY)0x80000002)
+        #define HKEY_USERS ((HKEY)0x80000003)
+        #define HKEY_CURRENT_CONFIG ((HKEY)0x80000005)
+        #define FOREGROUND_BLUE 1
+        #define FOREGROUND_GREEN 2
+        #define FOREGROUND_RED 4
+        #define FOREGROUND_INTENSITY 8
+        #define PAGE_READONLY 2
+        #define FILE_MAP_READ 4
+        #define MMIO_CREATE 0x1000
+        #define MMIO_WRITE 1
+        #define TIMERR_NOCANDO 97
+        #define CONTEXT_FULL 0
+        struct IMAGE_DATA_DIRECTORY { uint32_t VirtualAddress, Size; };
+        struct TIMECAPS { unsigned int wPeriodMin, wPeriodMax; };
+        typedef int MINIDUMP_TYPE;
+        inline void InitializeCriticalSection(LPCRITICAL_SECTION cs) { pthread_mutex_init(cs, nullptr); }
+        inline void EnterCriticalSection(LPCRITICAL_SECTION cs) { pthread_mutex_lock(cs); }
+        inline void LeaveCriticalSection(LPCRITICAL_SECTION cs) { pthread_mutex_unlock(cs); }
+        inline void DeleteCriticalSection(LPCRITICAL_SECTION cs) { pthread_mutex_destroy(cs); }
+        inline int IsBadReadPtr(const void* lp, UINT_PTR) { return lp == nullptr; }
+        inline HWND GetDesktopWindow() { return (HWND)1; }
+        inline HWND GetFocus() { return (HWND)1; }
+        inline HHOOK SetWindowsHookEx(int, void*, HINSTANCE, DWORD) { return nullptr; }
+        inline int UnhookWindowsHookEx(HHOOK) { return 1; }
+        inline int timeGetDevCaps(TIMECAPS* p, unsigned int) { if(p){p->wPeriodMin=1;p->wPeriodMax=1000;} return 0; }
+        inline int timeBeginPeriod(unsigned int) { return 0; }
+        inline int timeEndPeriod(unsigned int) { return 0; }
+        inline long mmioWrite(void*, const char*, long) { return 0; }
+        inline unsigned int SetFilePointer(void*, long, long*, unsigned int) { return 0; }
+        inline int UnmapViewOfFile(const void*) { return 1; }
+        inline void glNormal3f(float, float, float) {}
+        #include <sys/socket.h>
+        #include <netinet/in.h>
+        #include <arpa/inet.h>
+        #ifndef _SOCKET_DEFINED
+        #define _SOCKET_DEFINED
+        typedef int SOCKET;
+        #define INVALID_SOCKET (-1)
+        #define SOCKET_ERROR (-1)
+        #define closesocket close
+        #endif
+        typedef unsigned short INTERNET_PORT;
+        #define INTERNET_MAX_URL_LENGTH 2048
+        #define INTERNET_MAX_USER_NAME_LENGTH 128
+        #define INTERNET_MAX_PASSWORD_LENGTH 128
+        inline int InternetCloseHandle(HINTERNET) { return 1; }
+        #define REG_EXPAND_SZ 2
+        inline long RegDeleteKey(HKEY, LPCTSTR) { return 0; }
+        inline long RegDeleteValue(HKEY, LPCTSTR) { return 0; }
+        inline DWORD GetFileAttributes(LPCTSTR) { return 0xFFFFFFFF; }
+        typedef void* LPTOP_LEVEL_EXCEPTION_FILTER;
+        #ifndef _MAX_PATH
+        #define _MAX_PATH 260
+        #endif
+        #ifndef _stprintf_s
+        #define _stprintf_s snprintf
+        #endif
+        #ifndef _ftprintf
+        #define _ftprintf fprintf
+        #endif
+        #ifndef wvsprintf
+        #define wvsprintf vsprintf
+        #endif
+        #ifndef FILE_ATTRIBUTE_DIRECTORY
+        #define FILE_ATTRIBUTE_DIRECTORY 0x10
+        #endif
+        #ifndef FILE_ATTRIBUTE_ARCHIVE
+        #define FILE_ATTRIBUTE_ARCHIVE 0x20
+        #endif
+        #ifndef _ASSERT
+        #define _ASSERT(x) ((void)0)
+        #endif
+        #ifndef _tcsrchr
+        #define _tcsrchr strrchr
+        #endif
+        #ifndef RtlSecureZeroMemory
+        #define RtlSecureZeroMemory(p, sz) memset((p), 0, (sz))
+        #endif
+        #ifndef _MAX_DRIVE
+        #define _MAX_DRIVE 3
+        #endif
+        #ifndef _MAX_DIR
+        #define _MAX_DIR 256
+        #endif
+        #ifndef _MAX_FNAME
+        #define _MAX_FNAME 256
+        #endif
+        #ifndef _MAX_EXT
+        #define _MAX_EXT 256
+        #endif
+        inline BOOL PtInRect(const RECT* lprc, POINT pt) { return lprc && pt.x >= lprc->left && pt.x < lprc->right && pt.y >= lprc->top && pt.y < lprc->bottom; }
+        inline BOOL OffsetRect(RECT* lprc, int dx, int dy) { if (!lprc) return 0; lprc->left += dx; lprc->right += dx; lprc->top += dy; lprc->bottom += dy; return 1; }
+        inline BOOL CreateDirectory(LPCTSTR, void*) { return 1; }
+        inline int WideCharToMultiByte(UINT, DWORD, LPCWSTR src, int srclen, LPSTR dst, int dstlen, LPCSTR, BOOL*) {
+          if (!src) return 0;
+          int i = 0; while ((srclen < 0 ? src[i] != 0 : i < srclen) && (!dst || i < dstlen - 1)) { if (dst) dst[i] = (char)src[i]; i++; }
+          if (dst && dstlen > 0) dst[i < dstlen ? i : dstlen - 1] = 0;
+          return i + 1;
+        }
+        inline int MultiByteToWideChar(UINT, DWORD, LPCSTR src, int srclen, LPWSTR dst, int dstlen) {
+          if (!src) return 0;
+          int i = 0; while ((srclen < 0 ? src[i] != 0 : i < srclen) && (!dst || i < dstlen - 1)) { if (dst) dst[i] = (WCHAR)(unsigned char)src[i]; i++; }
+          if (dst && dstlen > 0) dst[i < dstlen ? i : dstlen - 1] = 0;
+          return i + 1;
+        }
+        struct __attribute__((packed)) BITMAPFILEHEADER { WORD bfType; DWORD bfSize; WORD bfReserved1; WORD bfReserved2; DWORD bfOffBits; };
+        #ifndef WAIT_TIMEOUT
+        #define WAIT_TIMEOUT 258
+        #endif
+        #ifndef INFINITE
+        #define INFINITE 0xFFFFFFFF
+        #endif
+        #ifndef MCI_SEQ_MAPPER
+        #define MCI_SEQ_MAPPER 0
+        #endif
+        inline DWORD WaitForSingleObject(HANDLE, DWORD) { return 0; }
+        inline BOOL FileTimeToLocalFileTime(const void*, void*) { return 1; }
+        inline BOOL FileTimeToSystemTime(const void*, void*) { return 1; }
+        inline void _splitpath(const char* path, char* drive, char* dir, char* fname, char* ext) {
+          if (drive) drive[0] = 0;
+          const char* slash = strrchr(path, '/'); const char* bslash = strrchr(path, '\\');
+          if (bslash && (!slash || bslash > slash)) slash = bslash;
+          const char* base = slash ? slash + 1 : path;
+          if (dir) { size_t n = (size_t)(base - path); memcpy(dir, path, n); dir[n] = 0; }
+          const char* dot = strrchr(base, '.');
+          if (dot) {
+            if (fname) { size_t n = (size_t)(dot - base); memcpy(fname, base, n); fname[n] = 0; }
+            if (ext) strcpy(ext, dot);
+          } else {
+            if (fname) strcpy(fname, base);
+            if (ext) ext[0] = 0;
+          }
+        }
+        #include <exception>
+        using std::set_terminate;
+        #ifndef PASCAL
+        #define PASCAL
+        #endif
+        #ifndef WS_CLIPCHILDREN
+        #define WS_CLIPCHILDREN 0x02000000L
+        #endif
+        #ifndef WS_OVERLAPPEDWINDOW
+        #define WS_OVERLAPPEDWINDOW 0x00CF0000L
+        #endif
+        #ifndef WS_BORDER
+        #define WS_BORDER 0x00800000L
+        #endif
+        #ifndef _tcschr
+        #define _tcschr strchr
+        #endif
+        #ifndef _atoi64
+        #define _atoi64 atoll
+        #endif
+        #ifndef _tfopen_s
+        #define _tfopen_s(pfp, fn, mode) ((*(pfp) = fopen((fn), (mode))) ? 0 : errno)
+        #endif
+        inline BOOL SetFileAttributes(LPCTSTR, DWORD) { return 1; }
+        inline int WSACleanup() { return 0; }
+        BOOL TextOutW(HDC, int, int, LPCWSTR, int);
+        inline intptr_t ShellExecute(HWND, LPCTSTR, LPCTSTR, LPCTSTR, LPCTSTR, int) { return 33; }
+        inline uintptr_t _beginthreadex(void*, unsigned, unsigned (*)(void*), void*, unsigned, unsigned*) { return 0; }
+        #ifndef FD_READ
+        #define FD_READ 0x01
+        #endif
+        #ifndef FD_WRITE
+        #define FD_WRITE 0x02
+        #endif
+        #ifndef FD_CONNECT
+        #define FD_CONNECT 0x10
+        #endif
+        #ifndef FD_CLOSE
+        #define FD_CLOSE 0x20
+        #endif
+        inline HWND SetCapture(HWND) { return nullptr; }
+        inline BOOL ReleaseCapture() { return 1; }
+        inline BOOL SetWindowTextW(HWND, LPCWSTR) { return 1; }
+        inline DWORD GetCurrentProcessId() { return (DWORD)getpid(); }
+        BOOL GetTextExtentPoint32W(HDC, LPCWSTR, int, SIZE*);
+        inline DWORD GetFullPathName(LPCTSTR fn, DWORD n, LPTSTR buf, LPTSTR* p) { if (buf && n > 0) { strncpy(buf, fn, n-1); buf[n-1]=0; } if (p) *p = buf; return buf ? (DWORD)strlen(buf) : 0; }
+        // เดิมคืน nullptr ทำให้ไม่มีหน้าต่าง/WM_ACTIVATE -> g_bWndActive=false -> ไม่เรนเดอร์ (frames=0)
+        HWND CreateWindowEx(DWORD, LPCSTR, LPCSTR, DWORD, int, int, int, int, HWND, void*, HINSTANCE, void*);
+        inline HWND CreateWindow(LPCTSTR c, LPCTSTR n, DWORD st, int x, int y, int w, int h, HWND p, void* m, HINSTANCE i, void* l) { return CreateWindowEx(0, (LPCSTR)c, (LPCSTR)n, st, x, y, w, h, p, m, i, l); }
+        #ifndef GL_ADD
+        #define GL_ADD 0x0104
+        #endif
+        #ifndef CP_ACP
+        #define CP_ACP 0
+        #endif
+        #ifndef IME_SMODE_AUTOMATIC
+        #define IME_SMODE_AUTOMATIC 0x0004
+        #endif
+        #ifndef SD_SEND
+        #define SD_SEND SHUT_WR
+        #endif
+        struct WSADATA { WORD wVersion; WORD wHighVersion; char szDescription[257]; char szSystemStatus[129]; unsigned short iMaxSockets; unsigned short iMaxUdpDg; char* lpVendorInfo; };
+        #ifndef VK_LCONTROL
+        #define VK_LCONTROL 0xA2
+        #endif
+        #ifndef _tzset
+        #define _tzset tzset
+        #endif
+        #ifndef GWL_WNDPROC
+        #define GWL_WNDPROC (-4)
+        #endif
+        typedef struct linger LINGER;
+        inline int WSAStartup(WORD v, WSADATA* d) { if (d) { memset(d, 0, sizeof(*d)); d->wVersion = v ? v : 0x0202; d->wHighVersion = 0x0202; d->iMaxSockets = 32767; } return 0; }
+        inline LONG SetWindowLongW(HWND, int, intptr_t) { return 0; }
+        inline BOOL IntersectRect(RECT* dst, const RECT* src1, const RECT* src2) {
+          if (!dst || !src1 || !src2) return 0;
+          dst->left = src1->left > src2->left ? src1->left : src2->left;
+          dst->top = src1->top > src2->top ? src1->top : src2->top;
+          dst->right = src1->right < src2->right ? src1->right : src2->right;
+          dst->bottom = src1->bottom < src2->bottom ? src1->bottom : src2->bottom;
+          return (dst->left < dst->right && dst->top < dst->bottom) ? 1 : 0;
+        }
+        #ifndef GL_CURRENT_COLOR
+        #define GL_CURRENT_COLOR 0x0B00
+        #endif
+        #ifndef SW_NORMAL
+        #define SW_NORMAL 1
+        #endif
+        inline UINT GetDoubleClickTime() { return 500; }
+        #ifndef DSBVOLUME_MIN
+        #define DSBVOLUME_MIN -10000
+        #define DSBVOLUME_MAX 0
+        #endif
+        #include <netdb.h>
+        extern HWND g_hWnd;
+        #ifndef INVALID_FILE_ATTRIBUTES
+        #define INVALID_FILE_ATTRIBUTES ((DWORD)-1)
+        #endif
+        #ifndef _ultoa_s
+        #define _ultoa_s(val, buf, radix) snprintf((buf), sizeof(buf), "%lu", (unsigned long)(val))
+        #endif
+        inline DWORD GetCurrentThreadId() { return (DWORD)(uintptr_t)pthread_self(); }
+        typedef struct sockaddr *LPSOCKADDR;
+        typedef void* LPDIRECTSOUNDNOTIFY;
+        inline long URLDownloadToFile(void*, LPCTSTR, LPCTSTR, DWORD, void*) { return 0; }
+        #ifndef DSBCAPS_CTRLDEFAULT
+        #define DSBCAPS_CTRLDEFAULT 0
+        #define DSBSTATUS_BUFFERLOST 2
+        #endif
+        #ifndef HCBT_ACTIVATE
+        #define HCBT_ACTIVATE 5
+        #define HCBT_DESTROYWND 4
+        #define SWP_HIDEWINDOW 0x0080
+        #endif
+        inline LRESULT CallNextHookEx(HHOOK, int, WPARAM, LPARAM) { return 0; }
+        inline HHOOK SetWindowsHookEx(int, LRESULT (*)(int, WPARAM, LPARAM), HINSTANCE, DWORD) { return nullptr; }
+        #ifndef HTTP_QUERY_STATUS_CODE
+        #define HTTP_QUERY_STATUS_CODE 19
+        #define HTTP_QUERY_CONTENT_LENGTH 5
+        #define HTTP_STATUS_OK 200
+        #endif
+        inline HINTERNET InternetOpen(LPCTSTR, DWORD, LPCTSTR, LPCTSTR, DWORD) { return nullptr; }
+        inline HINTERNET InternetConnectA(HINTERNET, LPCSTR, INTERNET_PORT, LPCSTR, LPCSTR, DWORD, DWORD, DWORD_PTR) { return nullptr; }
+        inline HINTERNET HttpOpenRequest(HINTERNET, LPCTSTR, LPCTSTR, LPCTSTR, LPCTSTR, LPCTSTR*, DWORD, DWORD_PTR) { return nullptr; }
+        inline BOOL HttpSendRequest(HINTERNET, LPCTSTR, DWORD, void*, DWORD) { return 0; }
+        inline BOOL HttpQueryInfo(HINTERNET, DWORD, void*, DWORD*, DWORD*) { return 0; }
+        inline BOOL InternetQueryDataAvailable(HINTERNET, DWORD*, DWORD, DWORD_PTR) { return 0; }
+        inline BOOL InternetReadFile(HINTERNET, void*, DWORD, DWORD*) { return 0; }
+        inline HINTERNET FtpOpenFileA(HINTERNET, LPCSTR, DWORD, DWORD, DWORD_PTR) { return nullptr; }
+        typedef void* HGLOBAL;
+        typedef void* HIMC;
+        #ifndef CF_TEXT
+        #define CF_TEXT 1
+        #define GWL_USERDATA (-21)
+        #define IMN_SETOPENSTATUS 0x0008
+        #define CFS_FORCE_POSITION 0x0020
+        #define EM_SETLIMITTEXT 0x00C5
+        #define EM_SETSEL 0x00B1
+        #define ES_PASSWORD 0x0020L
+        #define ES_MULTILINE 0x0004L
+        #define ES_AUTOVSCROLL 0x0040L
+        #define WS_VSCROLL 0x00200000L
+        #endif
+        inline BOOL OpenClipboard(HWND) { return 0; }
+        inline BOOL CloseClipboard() { return 1; }
+        template<typename F> inline LRESULT CallWindowProcW(F, HWND, UINT, WPARAM, LPARAM) { return 0; }
+        inline BOOL GetCaretPos(POINT*) { return 0; }
+        inline BOOL ImmGetCompositionWindow(HIMC, COMPOSITIONFORM*) { return 0; }
+        inline int GetWindowText(HWND, LPTSTR buf, int maxc) { if (buf && maxc > 0) buf[0] = 0; return 0; }
+        inline int GetWindowTextW(HWND, LPWSTR buf, int maxc) { if (buf && maxc > 0) buf[0] = 0; return 0; }
+        #ifndef WM_ERASEBKGND
+        #define WM_ERASEBKGND 0x0014
+        #endif
+        inline LRESULT SendMessageW(HWND, UINT, WPARAM, LPARAM) { return 0; }
+        inline BOOL PostMessageW(HWND, UINT, WPARAM, LPARAM) { return 1; }
+        struct _WIN32_FIND_DATAA { DWORD dwFileAttributes; DWORD nFileSizeHigh; DWORD nFileSizeLow; char cFileName[260]; char cAlternateFileName[14]; };
+        #ifndef ES_AUTOHSCROLL
+        #define ES_AUTOHSCROLL 0x0080L
+        #define WS_CHILD 0x40000000L
+        #define SB_VERT 1
+        #define SB_LINEUP 0
+        #define EM_GETLINECOUNT 0x00BA
+        #define EM_SCROLL 0x00B5
+        #define WM_SETFONT 0x0030
+        #endif
+        inline HGLOBAL GetClipboardData(UINT) { return nullptr; }
+        inline void* GlobalLock(HGLOBAL) { return nullptr; }
+        inline BOOL GlobalUnlock(HGLOBAL) { return 1; }
+        inline LONG GetWindowLongW(HWND, int) { return 0; }
+        #ifndef SB_LINEDOWN
+        #define SB_LINEDOWN 1
+        #define SB_PAGEUP 2
+        #define SB_PAGEDOWN 3
+        #define EM_LINESCROLL 0x00B6
+        #define GCS_COMPSTR 0x0008
+        #endif
+        inline HINTERNET FtpFindFirstFileA(HINTERNET, LPCSTR, _WIN32_FIND_DATAA*, DWORD, DWORD_PTR) { return nullptr; }
+        inline HWND CreateWindowW(LPCWSTR, LPCWSTR, DWORD, int, int, int, int, HWND, void*, HINSTANCE, void*) { return nullptr; }
+        inline int GetScrollPos(HWND, int) { return 0; }
+        inline int SetScrollPos(HWND, int, int, BOOL) { return 0; }
+        typedef int j_boolean;
+        #ifndef WM_CTLCOLOREDIT
+        #define WM_CTLCOLOREDIT 0x0133
+        #endif
+        #ifndef WHEEL_DELTA
+        #define WHEEL_DELTA 120
+        #endif
+        #ifndef TH32CS_SNAPPROCESS
+        #define TH32CS_SNAPPROCESS 0x00000002
+        #define PROCESS_ALL_ACCESS 0x1F0FFF
+        #endif
+        struct PAINTSTRUCT { HDC hdc; BOOL fErase; RECT rcPaint; BOOL fRestore; BOOL fIncUpdate; BYTE rgbReserved[32]; };
+        inline HDC BeginPaint(HWND, PAINTSTRUCT*) { return nullptr; }
+        inline BOOL EndPaint(HWND, const PAINTSTRUCT*) { return 1; }
+        inline BOOL AdjustWindowRect(RECT*, DWORD, BOOL) { return 1; }
+        struct PROCESSENTRY32 { DWORD dwSize; DWORD cntUsage; DWORD th32ProcessID; ULONG_PTR th32DefaultHeapID; DWORD th32ModuleID; DWORD cntThreads; DWORD th32ParentProcessID; LONG pcPriClassBase; DWORD dwFlags; char szExeFile[260]; };
+        inline BOOL TerminateProcess(HANDLE, UINT) { return 1; }
+        inline HANDLE CreateToolhelp32Snapshot(DWORD, DWORD) { return INVALID_HANDLE_VALUE; }
+        inline BOOL Process32First(HANDLE, PROCESSENTRY32*) { return 0; }
+        inline BOOL Process32Next(HANDLE, PROCESSENTRY32*) { return 0; }
+        typedef void* PEXCEPTION_RECORD;
+        inline HANDLE OpenProcess(DWORD, BOOL, DWORD) { return nullptr; }
+        extern float g_fScreenRate_x;
+        extern float g_fScreenRate_y;
+        extern int TextNum;
+        extern int g_iItemInfo[16][17];
+        extern int ItemHelp;
+        extern int g_iCancelSkillTarget;
+        extern int g_iLimitAttackTime;
+        EOF
+    - name: Fix headers and stubs
+      run: |
+        python3 - << 'EOF'
+        import os, re, shutil
+        if os.
