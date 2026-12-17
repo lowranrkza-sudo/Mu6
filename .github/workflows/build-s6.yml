@@ -1096,8 +1096,43 @@ jobs:
                 )
                 assert _old_db in _t3s, "0xDB block not found in mu_part3.h"
                 _t3s = _t3s.replace(_old_db, _new_db, 1)
+                _t3s = _t3s.replace(
+                    "else if (d[3] == 0 && d[9] == 0) moveItem(fd, g, d[4], d[10]);",
+                    "else if (d[3] == 0 && d[17] == 0) moveItem(fd, g, d[4], d[18]);",
+                    1
+                )
+                _t3s = _t3s.replace(
+                    "else sendC1(fd, 0x24, { 0xFF, 0, 0, 0, 0, 0 });",
+                    "else { char _dm[96]; snprintf(_dm, sizeof(_dm), \"[INV_ERR] 0x24 from=%d to=%d f=%d/%d\", from, to, (int)d[3], (int)d[17]); diagLog(false, _dm); sendC1(fd, 0x24, { 0xFF, 0, 0, 0, 0, 0 }); }",
+                    1
+                )
+                _t3s = _t3s.replace(
+                    "else if (d[3] == 0x06 && need(5)) addPoint(fd, g, d[4]);",
+                    "else if (d[3] == 0x06 && need(5)) { if (g.points <= 0 || d[4] > 3) { char _dm[96]; snprintf(_dm, sizeof(_dm), \"[STAT_ERR] stat=%d pts=%d\", (int)d[4], g.points); diagLog(false, _dm); } addPoint(fd, g, d[4]); }",
+                    1
+                )
+                _t3s = _t3s.replace(
+                    "hitMob(fd, g, KEY_BASE + mi, dmg); hits++;\n            }\n        }",
+                    "hitMob(fd, g, KEY_BASE + mi, dmg); hits++;\n            }\n        }\n        if (hits == 0) { char _dm[96]; snprintf(_dm, sizeof(_dm), \"[SKILL_MISS] 0x1E sk=%d (%d,%d) map=%d\", sk, sx, sy, g.map); diagLog(false, _dm); }",
+                    1
+                )
+                _t3s = _t3s.replace(
+                    "int _dbr = skillRange(sk) + 2;",
+                    "int _dbr = skillRange(sk) + 2, _dbHits = 0;",
+                    1
+                )
+                _t3s = _t3s.replace(
+                    "&& near(g.hx, g.hy, g.mob[_mi].x, g.mob[_mi].y, _dbr)) hitMob(fd, g, _mk, power);",
+                    "&& near(g.hx, g.hy, g.mob[_mi].x, g.mob[_mi].y, _dbr)) { hitMob(fd, g, _mk, power); _dbHits++; }",
+                    1
+                )
+                _t3s = _t3s.replace(
+                    "hitMob(fd, g, _mk, power); _dbHits++; }\n        }",
+                    "hitMob(fd, g, _mk, power); _dbHits++; }\n        }\n        if (_dbHits == 0) { char _dm[96]; snprintf(_dm, sizeof(_dm), \"[SKILL_MISS] 0xDB sk=%d count=%d map=%d\", sk, count, g.map); diagLog(false, _dm); }",
+                    1
+                )
                 _mp3_sk.write_text(_t3s, encoding="utf-8")
-                print("Patched mu_part3.h: original S6 skillRange/skillArea + class buffs + 0xDB melee fix")
+                print("Patched mu_part3.h: original S6 skillRange/skillArea + class buffs + 0xDB melee fix + 0x24 S6 fix + [INV_ERR]/[STAT_ERR]/[SKILL_MISS]")
         # Fix stats: set all 4 base stats 10,000 -> 5,000, free points -> 1,000, migrate old 10,000 saves, sync addPoint()
         _mp2_st = pathlib.Path("app/src/main/cpp/mu_part2.h")
         if _mp2_st.exists():
@@ -2967,6 +3002,7 @@ jobs:
         )
         java_audio_code = r"""
             private static volatile java.io.File sAudioBaseDir;
+            private static volatile float sAudioVol = 1.0f;
             private static android.media.MediaPlayer sBgmPlayer;
             private static String sBgmPath = "";
             private static android.media.SoundPool sSfxPool;
@@ -3013,7 +3049,7 @@ jobs:
                         android.media.MediaPlayer mp = new android.media.MediaPlayer();
                         mp.setDataSource(f.getAbsolutePath());
                         mp.setLooping(loop != 0);
-                        mp.setVolume(0.55f, 0.55f);
+                        mp.setVolume(0.55f * sAudioVol, 0.55f * sAudioVol);
                         mp.setOnErrorListener(new android.media.MediaPlayer.OnErrorListener() {
                             @Override public boolean onError(android.media.MediaPlayer p, int w, int e) { return true; }
                         });
@@ -3062,9 +3098,9 @@ jobs:
             }
             public static void muSfxPlay(int bufId, int loop) {
                 Integer sid = sSfxIds.get(bufId);
-                if (sid == null || sSfxPool == null || !sSfxLoaded.contains(sid)) return;
+                if (sid == null || sSfxPool == null || !sSfxLoaded.contains(sid) || sAudioVol <= 0.001f) return;
                 try {
-                    int st = sSfxPool.play(sid, 0.85f, 0.85f, 1, loop != 0 ? -1 : 0, 1.0f);
+                    int st = sSfxPool.play(sid, 0.85f * sAudioVol, 0.85f * sAudioVol, 1, loop != 0 ? -1 : 0, 1.0f);
                     if (st != 0) sSfxStreams.put(bufId, st);
                 } catch (Throwable ignored) {}
             }
@@ -3072,6 +3108,19 @@ jobs:
                 Integer st = sSfxStreams.remove(bufId);
                 if (st != null && sSfxPool != null) {
                     try { sSfxPool.stop(st); } catch (Throwable ignored) {}
+                }
+            }
+            public static void muSetAudioVol(float v) {
+                sAudioVol = v;
+                synchronized (sAudioLock) {
+                    if (sBgmPlayer != null) {
+                        try { sBgmPlayer.setVolume(0.55f * v, 0.55f * v); } catch (Throwable ignored) {}
+                    }
+                    if (sSfxPool != null) {
+                        for (Integer st : sSfxStreams.values()) {
+                            try { sSfxPool.setVolume(st, 0.85f * v, 0.85f * v); } catch (Throwable ignored) {}
+                        }
+                    }
                 }
             }
         """
@@ -4022,9 +4071,15 @@ jobs:
         topSubMenu.setOrientation(LinearLayout.HORIZONTAL);
         topSubMenu.setGravity(Gravity.CENTER_VERTICAL);
         topSubMenu.setVisibility(View.GONE);
-        String[] topLabels = {"Bot", "วาร์ป", "กระเป๋า", "สถานะ", "คีย์บอร์ด", "สลับตัว"};
-        final Button[] topPills = new Button[6];
-        for (int ti = 0; ti < 6; ti++) {
+        final float[] audioLevels = {1.0f, 0.5f, 0.2f, 0.0f};
+        final String[] audioLabels = {"เสียง: 100%", "เสียง: 50%", "เสียง: 20%", "เสียง: ปิด"};
+        int savedVolIdx = muPrefs.getInt("mu_audio_vol_idx", 0);
+        if (savedVolIdx < 0 || savedVolIdx > 3) savedVolIdx = 0;
+        final int[] audioIdx = { savedVolIdx };
+        muSetAudioVol(audioLevels[audioIdx[0]]);
+        String[] topLabels = {"Bot", "วาร์ป", "กระเป๋า", "สถานะ", "คีย์บอร์ด", "สลับตัว", audioLabels[audioIdx[0]]};
+        final Button[] topPills = new Button[7];
+        for (int ti = 0; ti < 7; ti++) {
             Button tb = new Button(this);
             tb.setText(topLabels[ti]);
             tb.setTextColor(0xFFFFE082);
@@ -4173,6 +4228,15 @@ jobs:
                 AlertDialog dlg = b.create();
                 if (dlg.getWindow() != null) dlg.getWindow().setBackgroundDrawable(dbg);
                 dlg.show();
+                hideSystemBars();
+            }
+        });
+        topPills[6].setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                audioIdx[0] = (audioIdx[0] + 1) % 4;
+                muPrefs.edit().putInt("mu_audio_vol_idx", audioIdx[0]).apply();
+                muSetAudioVol(audioLevels[audioIdx[0]]);
+                topPills[6].setText(audioLabels[audioIdx[0]]);
                 hideSystemBars();
             }
         });
@@ -5013,6 +5077,11 @@ jobs:
         chk("Missing file logger in win32_shim.h", "[MISSING]" in ws1)
         chk("Unknown packet hex logger in mu_part3.h", "[UNK_PKT]" in mp3)
         chk("copyLog reads mu_debug.log", "=== mu_debug.log (" in ma)
+        chk("Audio volume/mute control (sAudioVol + muSetAudioVol)", "sAudioVol" in ma and "muSetAudioVol" in ma)
+        chk("Menu topPills has 7 items including Audio", "new Button[7]" in ma and "topPills[6]" in ma)
+        chk("Outside floating Bot button hidden", "optBtn.setVisibility(View.GONE);" in ma)
+        chk("0x24 S6 moveItem uses d[17]/d[18]", "d[17] == 0) moveItem(fd, g, d[4], d[18])" in mp3)
+        chk("Runtime error hooks [INV_ERR]/[STAT_ERR]/[SKILL_MISS]", all(tag in mp3 for tag in ("[INV_ERR]", "[STAT_ERR]", "[SKILL_MISS]")))
 
         # E. Java brace/paren sanity
         def strip_java(s):
