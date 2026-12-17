@@ -1098,6 +1098,52 @@ jobs:
                 _t3s = _t3s.replace(_old_db, _new_db, 1)
                 _mp3_sk.write_text(_t3s, encoding="utf-8")
                 print("Patched mu_part3.h: original S6 skillRange/skillArea + class buffs + 0xDB melee fix")
+        # Fix stats: set all 4 base stats 10,000 -> 5,000, free points -> 1,000, migrate old 10,000 saves, sync addPoint()
+        _mp2_st = pathlib.Path("app/src/main/cpp/mu_part2.h")
+        if _mp2_st.exists():
+            _t2s = _mp2_st.read_text(encoding="utf-8")
+            _t2s = _t2s.replace(
+                "g.level = 400; g.points = 0; g.exp = 0; g.zen = 100000; g.map = 0; g.hx = 174; g.hy = 125;\n"
+                "    g.str = 10000; g.dex = 10000; g.vit = 10000; g.ene = 10000;",
+                "g.level = 400; g.points = 1000; g.exp = 0; g.zen = 100000; g.map = 0; g.hx = 174; g.hy = 125;\n"
+                "    g.str = 5000; g.dex = 5000; g.vit = 5000; g.ene = 5000;"
+            )
+            _t2s = _t2s.replace(
+                "        g.str = std::max(d.str, 10000); g.dex = std::max(d.dex, 10000);\n"
+                "        g.vit = std::max(d.vit, 10000); g.ene = std::max(d.ene, 10000);",
+                "        if (d.str == 10000 && d.dex == 10000 && d.vit == 10000 && d.ene == 10000) {\n"
+                "            g.str = 5000; g.dex = 5000; g.vit = 5000; g.ene = 5000; g.points = 1000;\n"
+                "        } else {\n"
+                "            g.str = std::max(d.str, 5000); g.dex = std::max(d.dex, 5000);\n"
+                "            g.vit = std::max(d.vit, 5000); g.ene = std::max(d.ene, 5000);\n"
+                "        }"
+            )
+            _mp2_st.write_text(_t2s, encoding="utf-8")
+            print("Patched mu_part2.h: stats 10000->5000, free points=1000, auto-migrate old saves")
+        _mp1_st = pathlib.Path("app/src/main/cpp/mu_part1.h")
+        if _mp1_st.exists():
+            _t1s = _mp1_st.read_text(encoding="utf-8")
+            _ap_old = (
+                "        saveGame(g);\n"
+                "    }\n"
+                "    sendAll(fd, p);\n"
+                "}"
+            )
+            _ap_new = (
+                "        saveGame(g);\n"
+                "        sendAll(fd, p);\n"
+                "        characterInfo(fd, g);\n"
+                "        sendLife(fd, 0x26, std::min(g.heroHp, hpMax(g)));\n"
+                "        sendLife(fd, 0x27, std::min(g.mp, mpMax(g)));\n"
+                "        return;\n"
+                "    }\n"
+                "    sendAll(fd, p);\n"
+                "}"
+            )
+            if _ap_old in _t1s:
+                _t1s = _t1s.replace(_ap_old, _ap_new, 1)
+                _mp1_st.write_text(_t1s, encoding="utf-8")
+                print("Patched mu_part1.h: addPoint() now syncs characterInfo + HP/MP immediately")
         # Update built-in offline server (mu_part1.h & mu_part3.h) for Season 6 + Create/Delete Character
         _mp1_chk = pathlib.Path("app/src/main/cpp/mu_part1.h")
         _is_clean_s6 = _mp1_chk.exists() and "LouisEmulator/Main5.2" in _mp1_chk.read_text(encoding="utf-8", errors="ignore")
@@ -4571,6 +4617,126 @@ jobs:
         assert _cl_old in s, "copyLog anchor not found in MainActivity.java"
         s = s.replace(_cl_old, _cl_new, 1)
         s = s.replace('"คัดลอก log เกมแล้ว"', '"คัดลอกรายงานบั๊กทั้งหมดแล้ว"', 1)
+        # === Style 2 Inventory Redesign: 3 Columns + Vector Item Icons + Detail Card (fits all 8x8 rows) ===
+        _i2_old_lp = (
+            'FrameLayout.LayoutParams lpInv = new FrameLayout.LayoutParams(\n'
+            '    (int)(455 * dp), (int)(282 * dp), Gravity.CENTER);'
+        )
+        _i2_new_lp = (
+            'int _invW = Math.min((int)(560 * dp), getResources().getDisplayMetrics().widthPixels - (int)(16 * dp));\n'
+            'int _invH = Math.min((int)(312 * dp), getResources().getDisplayMetrics().heightPixels - (int)(14 * dp));\n'
+            'FrameLayout.LayoutParams lpInv = new FrameLayout.LayoutParams(_invW, _invH, Gravity.CENTER);'
+        )
+        if _i2_old_lp in s:
+            s = s.replace(_i2_old_lp, _i2_new_lp, 1)
+        # Compact equipment cells (44->36dp) and bag cells (26->23dp) so ALL 8 rows fit without clipping!
+        s = s.replace('int eqCellSz = (int)(44 * dp);', 'int eqCellSz = (int)(36 * dp);', 1)
+        s = s.replace('int initCellSz = (int)(26 * dp);', 'int initCellSz = (int)(23 * dp);', 1)
+        s = s.replace('glp.setMargins((int)(1.5f * dp), (int)(1.5f * dp), (int)(1.5f * dp), (int)(1.5f * dp));',
+                      'glp.setMargins((int)(1.0f * dp), (int)(1.0f * dp), (int)(1.0f * dp), (int)(1.0f * dp));', 1)
+        s = s.replace('tvInvTitle.setText("กระเป๋า & สวมใส่");', 'tvInvTitle.setText("กระเป๋า & รายละเอียดไอเทม");', 1)
+        # Inject crisp detail card column into invBody right after bagScroll!
+        _dc_anchor = 'invBody.addView(bagScroll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));'
+        _dc_code = (
+            'invBody.addView(bagScroll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.0f));\n'
+            'final LinearLayout invDetailCard = new LinearLayout(this);\n'
+            'invDetailCard.setOrientation(LinearLayout.VERTICAL);\n'
+            'invDetailCard.setGravity(Gravity.CENTER_HORIZONTAL);\n'
+            'android.graphics.drawable.GradientDrawable _dcBg = new android.graphics.drawable.GradientDrawable();\n'
+            '_dcBg.setColor(0xE00E141E); _dcBg.setCornerRadius(6 * dp); _dcBg.setStroke((int)(1.2f * dp), 0xFF00C8E6);\n'
+            'invDetailCard.setBackground(_dcBg);\n'
+            'invDetailCard.setPadding((int)(8 * dp), (int)(8 * dp), (int)(8 * dp), (int)(8 * dp));\n'
+            'final TextView tvDetIcon = new TextView(this);\n'
+            'tvDetIcon.setText("⚔"); tvDetIcon.setTextSize(26); tvDetIcon.setGravity(Gravity.CENTER);\n'
+            'invDetailCard.addView(tvDetIcon, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (int)(44 * dp)));\n'
+            'final TextView tvDetName = new TextView(this);\n'
+            'tvDetName.setText("แตะเลือกไอเทม"); tvDetName.setTextColor(0xFFFFE082); tvDetName.setTextSize(11f);\n'
+            'tvDetName.setTypeface(null, android.graphics.Typeface.BOLD); tvDetName.setGravity(Gravity.CENTER);\n'
+            'invDetailCard.addView(tvDetName, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));\n'
+            'final TextView tvDetSub = new TextView(this);\n'
+            'tvDetSub.setText("ดูรายละเอียด\\nสวมใส่ / ใช้ / ทิ้ง"); tvDetSub.setTextColor(0xFFB0BEC5); tvDetSub.setTextSize(9.5f);\n'
+            'tvDetSub.setGravity(Gravity.CENTER); tvDetSub.setPadding(0, (int)(6 * dp), 0, (int)(6 * dp));\n'
+            'invDetailCard.addView(tvDetSub, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));\n'
+            'final Button btnDetAct = new Button(this);\n'
+            'btnDetAct.setText("สวมใส่ / ใช้"); btnDetAct.setTextColor(0xFF0A1410); btnDetAct.setTextSize(10);\n'
+            'btnDetAct.setTypeface(null, android.graphics.Typeface.BOLD); btnDetAct.setPadding(0, 0, 0, 0);\n'
+            'android.graphics.drawable.GradientDrawable _daBg = new android.graphics.drawable.GradientDrawable();\n'
+            '_daBg.setColor(0xFF00C373); _daBg.setCornerRadius(5 * dp);\n'
+            'btnDetAct.setBackground(_daBg);\n'
+            'LinearLayout.LayoutParams _daLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (int)(28 * dp));\n'
+            '_daLp.bottomMargin = (int)(4 * dp);\n'
+            'invDetailCard.addView(btnDetAct, _daLp);\n'
+            'LinearLayout.LayoutParams _dcLp = new LinearLayout.LayoutParams((int)(122 * dp), LinearLayout.LayoutParams.MATCH_PARENT);\n'
+            '_dcLp.leftMargin = (int)(8 * dp);\n'
+            'invBody.addView(invDetailCard, _dcLp);'
+        )
+        if _dc_anchor in s:
+            s = s.replace(_dc_anchor, _dc_code, 1)
+        # Helper method-local icon + color mapper inside refreshInvUi (Unicode icon + category border/fill)
+        _eq_t_old = 'eqSlotTitles[ei].setText(nm.length() > 7 ? nm.substring(0, 7) : nm);'
+        _eq_t_new = (
+            'String _eic = (ei==0||ei==1)?"⚔":(ei==2)?"👑":(ei==3)?"🛡":(ei==4)?"👖":(ei==5)?"🧤":(ei==6)?"🥾":(ei==7)?"🪽":(ei==8)?"🐾":(ei==9)?"📿":"💍";\n'
+            '                                    eqSlotTitles[ei].setText(_eic + "\\n" + (nm.length() > 6 ? nm.substring(0, 6) : nm));'
+        )
+        if _eq_t_old in s:
+            s = s.replace(_eq_t_old, _eq_t_new, 1)
+        # Color-coded item borders & icons inside 8x8 bag cells + update Detail Card on selection!
+        _bag_old = (
+            'bt.setText(has ? bagItemNames[bi].substring(0, Math.min(3, bagItemNames[bi].length())) : "");\n'
+            '                                android.graphics.drawable.GradientDrawable bb = new android.graphics.drawable.GradientDrawable();\n'
+            '                                bb.setColor(isSel ? 0xCC0D3B44 : (has ? 0xCC2A2112 : 0x8810141C));\n'
+            '                                bb.setCornerRadius(3 * dp);\n'
+            '                                bb.setStroke((int)((isSel ? 1.8f : 0.8f) * dp), isSel ? 0xFF00E5FF : (has ? 0xFFFFCA28 : 0xFF2E3846));'
+        )
+        _bag_new = (
+            'String _bnm = has ? bagItemNames[bi] : ""; String _bl = _bnm.toLowerCase();\n'
+            '                                String _bic = ""; int _bfc = 0x8810141C; int _bsc = 0xFF2E3846;\n'
+            '                                if (has) {\n'
+            '                                    if (_bl.contains("heal") || _bl.contains("hp") || _bl.contains("red")) { _bic="🧪"; _bfc=0xCC3A1418; _bsc=0xFFE55353; }\n'
+            '                                    else if (_bl.contains("mana") || _bl.contains("mp") || _bl.contains("blue")) { _bic="🧴"; _bfc=0xCC12243E; _bsc=0xFF42A5F5; }\n'
+            '                                    else if (_bl.contains("bless") || _bl.contains("soul") || _bl.contains("jewel") || _bl.contains("chaos")) { _bic="💎"; _bfc=0xCC382A0C; _bsc=0xFFFFCA28; }\n'
+            '                                    else if (_bl.contains("wing") || _bl.contains("cape")) { _bic="🪽"; _bfc=0xCC122434; _bsc=0xFF4FC3F7; }\n'
+            '                                    else if (_bl.contains("ring") || _bl.contains("pend")) { _bic="💍"; _bfc=0xCC122434; _bsc=0xFF4FC3F7; }\n'
+            '                                    else if (_bl.contains("box")) { _bic="🎁"; _bfc=0xCC36220E; _bsc=0xFFFFA726; }\n'
+            '                                    else if (_bl.contains("blade") || _bl.contains("sword") || _bl.contains("staff") || _bl.contains("bow") || _bl.contains("axe") || _bl.contains("scepter") || _bl.contains("stick") || _bl.contains("claw")) { _bic="⚔"; _bfc=0xCC2A2214; _bsc=0xFFD4AF37; }\n'
+            '                                    else { _bic="🛡"; _bfc=0xCC14281C; _bsc=0xFF66BB6A; }\n'
+            '                                }\n'
+            '                                bt.setText(has ? _bic : "");\n'
+            '                                bt.setTextSize(has ? 11.5f : 8.5f);\n'
+            '                                android.graphics.drawable.GradientDrawable bb = new android.graphics.drawable.GradientDrawable();\n'
+            '                                bb.setColor(isSel ? 0xCC0D3B44 : _bfc);\n'
+            '                                bb.setCornerRadius(4 * dp);\n'
+            '                                bb.setStroke((int)((isSel ? 2.0f : 1.0f) * dp), isSel ? 0xFF00E5FF : _bsc);'
+        )
+        if _bag_old in s:
+            s = s.replace(_bag_old, _bag_new, 1)
+        # Keep invDetailCard synced with current selection
+        _sel_old = 'tvSelInfo.setText("เลือก: " + bagItemNames[sel]);'
+        _sel_new = (
+            'tvSelInfo.setText("เลือก: " + bagItemNames[sel]);\n'
+            '                                tvDetName.setText(bagItemNames[sel]);\n'
+            '                                String _sl = bagItemNames[sel].toLowerCase();\n'
+            '                                tvDetIcon.setText(_sl.contains("jewel")||_sl.contains("bless")||_sl.contains("soul")?"💎":_sl.contains("wing")||_sl.contains("cape")?"🪽":_sl.contains("heal")||_sl.contains("hp")?"🧪":_sl.contains("mana")||_sl.contains("mp")?"🧴":_sl.contains("box")?"🎁":(_sl.contains("blade")||_sl.contains("sword")||_sl.contains("staff")||_sl.contains("bow")||_sl.contains("axe")||_sl.contains("scepter"))?"⚔":"🛡");\n'
+            '                                tvDetSub.setText("แตะปุ่มด้านล่าง\\nเพื่อสวมใส่หรือใช้งาน");'
+        )
+        if _sel_old in s:
+            s = s.replace(_sel_old, _sel_new, 1)
+        # Wire Detail Card action button to reuse btnSelEquip click
+        _btn_old = 'btnSelCancel.setOnClickListener(new View.OnClickListener() {'
+        _btn_new = (
+            'btnDetAct.setOnClickListener(new View.OnClickListener() {\n'
+            '                        @Override public void onClick(View v) {\n'
+            '                            if (selBagIdx[0] >= 0) {\n'
+            '                                nativeInvMove(12 + selBagIdx[0], -1);\n'
+            '                                selBagIdx[0] = -1; lastInvStr[0] = ""; refreshInvUi[0].run();\n'
+            '                            }\n'
+            '                        }\n'
+            '                    });\n'
+            '                    btnSelCancel.setOnClickListener(new View.OnClickListener() {'
+        )
+        if _btn_old in s:
+            s = s.replace(_btn_old, _btn_new, 1)
+
         # Warp Style 1: Categorized Tabs + 3-column dark-gold cards (no images)
         old_warp = """                    new AlertDialog.Builder(MainActivity.this)
                             .setTitle("วาร์ปไปเมือง")
@@ -4832,6 +4998,8 @@ jobs:
         chk("equipClass380 covers all 7 classes", all(f"g.cls == {c}" in mp2 for c in range(7)))
         chk("MG skips helm rule", "g.cls != 3" in mp2)
         chk("Auto-upgrade old saves without C3 wing", "!(g.inv[7].type & 0x4000)" in mp2)
+        chk("Stats reset 5000 & free points 1000", "g.str = 5000;" in mp2 and "g.points = 1000;" in mp2)
+        chk("addPoint syncs characterInfo + HP/MP", "characterInfo(fd, g);" in mp1.split("void addPoint")[1][:600] if "void addPoint" in mp1 else False)
 
         # C. Skills & ranges & buffs
         chk("skillRange() present", "int skillRange(" in mp3)
