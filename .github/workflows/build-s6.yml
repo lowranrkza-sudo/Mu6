@@ -1282,8 +1282,27 @@ jobs:
             )
             if _ap_old in _t1s:
                 _t1s = _t1s.replace(_ap_old, _ap_new, 1)
-                _mp1_st.write_text(_t1s, encoding="utf-8")
-                print("Patched mu_part1.h: addPoint() now syncs characterInfo + HP/MP immediately")
+            _t1s = _t1s.replace(
+                "    put16(p, 34, hpMax(g)); put16(p, 36, hpMax(g));\n"
+                "    put16(p, 38, mpMax(g)); put16(p, 40, mpMax(g));\n",
+                "    int _hm = std::max(1, hpMax(g)), _mm = std::max(1, mpMax(g));\n"
+                "    put16(p, 34, _hm); put16(p, 36, _hm);\n"
+                "    put16(p, 38, _mm); put16(p, 40, _mm);\n",
+                1
+            )
+            if "[STAT_SYNC]" not in _t1s:
+                _t1s = _t1s.replace(
+                    "    put32(p, 52, g.zen);\n"
+                    "    put16(p, 62, 25);\n"
+                    "    sendAll(fd, p);",
+                    "    put32(p, 52, g.zen);\n"
+                    "    put16(p, 62, 25);\n"
+                    "    SLOG(\"[STAT_SYNC] server lv=%d pts=%d str=%d agi=%d vit=%d ene=%d hpMax=%d mpMax=%d\", g.level, g.points, g.str, g.dex, g.vit, g.ene, hpMax(g), mpMax(g));\n"
+                    "    sendAll(fd, p);",
+                    1
+                )
+            _mp1_st.write_text(_t1s, encoding="utf-8")
+            print("Patched mu_part1.h: addPoint() sync + [STAT_SYNC] + hpMax/mpMax guard")
         # Update built-in offline server (mu_part1.h & mu_part3.h) for Season 6 + Create/Delete Character
         _mp1_chk = pathlib.Path("app/src/main/cpp/mu_part1.h")
         _is_clean_s6 = _mp1_chk.exists() and "LouisEmulator/Main5.2" in _mp1_chk.read_text(encoding="utf-8", errors="ignore")
@@ -1994,7 +2013,7 @@ jobs:
             t = t.replace(old_zs, new_zs, 1)
             t = "#include <thread>\n#include <chrono>\n" + t
             hud_fn = (
-                "\nextern \"C\" void mu_set_hero_hud_str(const char* s);\n"
+                "\nextern \"C\" int __android_log_print(int, const char*, const char*, ...);\nextern \"C\" void mu_set_hero_hud_str(const char* s);\n"
                 "extern \"C\" int mu_is_inv_open();\n"
                 "extern \"C\" void mu_set_inv_str(const char* s);\n"
                 "extern \"C\" void mu_update_skills(const int* arr21, const char names20[20][48]);\n"
@@ -2055,7 +2074,7 @@ jobs:
                 "\tstatic int _s_lastPts = -1, _s_lastStr = -1;\n"
                 "\tif (_s_lastPts != (int)CharacterAttribute->LevelUpPoint || _s_lastStr != (int)CharacterAttribute->Strength) {\n"
                 "\t\t_s_lastPts = (int)CharacterAttribute->LevelUpPoint; _s_lastStr = (int)CharacterAttribute->Strength;\n"
-                "\t\t__android_log_print(ANDROID_LOG_INFO, \"MU\", \"[STAT_SYNC] client lv=%d pts=%u str=%u agi=%u vit=%u ene=%u cmd=%u dmg=%u~%u def=%u hp=%u/%u mp=%u/%u\", (int)CharacterAttribute->Level, (unsigned)CharacterAttribute->LevelUpPoint, (unsigned)CharacterAttribute->Strength, (unsigned)CharacterAttribute->Dexterity, (unsigned)CharacterAttribute->Vitality, (unsigned)CharacterAttribute->Energy, (unsigned)CharacterAttribute->Charisma, (unsigned)CharacterAttribute->AttackDamageMinRight, (unsigned)CharacterAttribute->AttackDamageMaxRight, (unsigned)CharacterAttribute->Defense, (unsigned)CharacterAttribute->Life, (unsigned)(CharacterAttribute->LifeMax + CharacterAttribute->AddLifeMax), (unsigned)CharacterAttribute->Mana, (unsigned)(CharacterAttribute->ManaMax + CharacterAttribute->AddManaMax));\n"
+                "\t\t__android_log_print(4, \"MU\", \"[STAT_SYNC] client lv=%d pts=%u str=%u agi=%u vit=%u ene=%u cmd=%u dmg=%u~%u def=%u hp=%u/%u mp=%u/%u\", (int)CharacterAttribute->Level, (unsigned)CharacterAttribute->LevelUpPoint, (unsigned)CharacterAttribute->Strength, (unsigned)CharacterAttribute->Dexterity, (unsigned)CharacterAttribute->Vitality, (unsigned)CharacterAttribute->Energy, (unsigned)CharacterAttribute->Charisma, (unsigned)CharacterAttribute->AttackDamageMinRight, (unsigned)CharacterAttribute->AttackDamageMaxRight, (unsigned)CharacterAttribute->Defense, (unsigned)CharacterAttribute->Life, (unsigned)(CharacterAttribute->LifeMax + CharacterAttribute->AddLifeMax), (unsigned)CharacterAttribute->Mana, (unsigned)(CharacterAttribute->ManaMax + CharacterAttribute->AddManaMax));\n"
                 "\t}\n"
                 "\tif (Hero) {\n"
                 "\t\tint ps = mu_pop_skill_sel();\n"
@@ -4827,7 +4846,7 @@ jobs:
         # === Style 2 Inventory Redesign: 3 Columns + Vector Item Icons + Detail Card (fits all 8x8 rows) ===
         _i2_old_lp = (
             'FrameLayout.LayoutParams lpInv = new FrameLayout.LayoutParams(\n'
-            '            (int)(455 * dp), (int)(282 * dp), Gravity.CENTER);'
+            '    (int)(455 * dp), (int)(282 * dp), Gravity.CENTER);'
         )
         _i2_new_lp = (
             'int _invW = Math.min((int)(560 * dp), getResources().getDisplayMetrics().widthPixels - (int)(16 * dp));\n'
@@ -4890,10 +4909,10 @@ jobs:
         # Color-coded item borders & icons inside 8x8 bag cells + update Detail Card on selection!
         _bag_old = (
             'bt.setText(has ? bagItemNames[bi].substring(0, Math.min(3, bagItemNames[bi].length())) : "");\n'
-            '                                        android.graphics.drawable.GradientDrawable bb = new android.graphics.drawable.GradientDrawable();\n'
-            '                                        bb.setColor(isSel ? 0xCC0D3B44 : (has ? 0xCC2A2112 : 0x8810141C));\n'
-            '                                        bb.setCornerRadius(3 * dp);\n'
-            '                                        bb.setStroke((int)((isSel ? 1.8f : 0.8f) * dp), isSel ? 0xFF00E5FF : (has ? 0xFFFFCA28 : 0xFF2E3846));'
+            '                                android.graphics.drawable.GradientDrawable bb = new android.graphics.drawable.GradientDrawable();\n'
+            '                                bb.setColor(isSel ? 0xCC0D3B44 : (has ? 0xCC2A2112 : 0x8810141C));\n'
+            '                                bb.setCornerRadius(3 * dp);\n'
+            '                                bb.setStroke((int)((isSel ? 1.8f : 0.8f) * dp), isSel ? 0xFF00E5FF : (has ? 0xFFFFCA28 : 0xFF2E3846));'
         )
         _bag_new = (
             'String _bnm = has ? bagItemNames[bi] : ""; String _bl = _bnm.toLowerCase();\n'
@@ -5261,7 +5280,7 @@ jobs:
                     out.append(c); i += 1
             return "".join(out)
         jc = strip_java(ma) if ma else ""
-        chk("MainActivity.java brace balance == 0", jc.count("{") - jc.count("}") == 0, f"diff={jc.count('{')-jc.count('}')}")
+        chk("MainActivity.java brace balance == 0", len(ma) > 1000 and jc.count("{") - jc.count("}") == 0, f"diff={jc.count('{')-jc.count('}')}")
         chk("MainActivity.java paren balance == 0", jc.count("(") - jc.count(")") == 0, f"diff={jc.count('(')-jc.count(')')}")
 
         header = f"=== AUTO SELF-TEST: {len(res)-fails}/{len(res)} PASS, {fails} FAIL ==="
