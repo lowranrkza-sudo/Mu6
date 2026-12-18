@@ -2211,7 +2211,7 @@ jobs:
             ws_h.write_bytes(wt.encode("latin-1"))
             print("patched WSclient.h: PRECEIVE_TELEPORT_POSITION pack(1)")
         # ZzzObject.cpp, LoadData.cpp, ZzzOpenData.cpp, ZzzLodTerrain.cpp, MapManager.cpp, etc.: do not WM_DESTROY on missing assets/map/terrain files
-        for _fn in ("ZzzLodTerrain.cpp", "MapManager.cpp", "ZzzObject.cpp", "LoadData.cpp", "ZzzOpenData.cpp", "DSplaysound.cpp", "w_PetProcess.cpp", "NewUIMasterLevel.cpp"):
+        for _fn in ("ZzzLodTerrain.cpp", "MapManager.cpp", "ZzzObject.cpp", "LoadData.cpp", "ZzzOpenData.cpp", "DSplaysound.cpp", "w_PetProcess.cpp", "NewUIMasterLevel.cpp", "ZzzInfomation.cpp", "CSItemOption.cpp", "w_BuffScriptLoader.cpp", "MixMgr.cpp", "SocketSystem.cpp", "NewUIMiniMap.cpp"):
             _fp = pathlib.Path("s6-src/Source Main 5.2/source") / _fn
             if _fp.exists():
                 _ft = _fp.read_bytes().decode("latin-1")
@@ -5184,6 +5184,7 @@ jobs:
         chk("Rage Fighter macros enabled (PBG_ADD_NEWCHAR_MONK*)", all(m in _pre for m in ("PBG_ADD_NEWCHAR_MONK", "PBG_ADD_NEWCHAR_MONK_ANI", "PBG_ADD_NEWCHAR_MONK_ITEM", "PBG_ADD_NEWCHAR_MONK_SKILL")))
         _wf = pathlib.Path(".github/workflows/build-s6.yml").read_text(encoding="utf-8", errors="ignore") if pathlib.Path(".github/workflows/build-s6.yml").exists() else ""
         chk("Auto-lock target on skill press (mu_request_auto_lock)", "mu_request_auto_lock" in _wf and "mu_pop_auto_lock" in _wf)
+        chk("ZzzInfomation.cpp WM_DESTROY stripped", "ZzzInfomation.cpp" in _wf)
 
         # E. Java brace/paren sanity
         def strip_java(s):
