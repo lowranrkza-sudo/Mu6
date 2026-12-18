@@ -2070,6 +2070,13 @@ jobs:
                 "(unsigned)CharacterAttribute->Experience, (unsigned)CharacterAttribute->NextExperince, "
                 "(unsigned)CharacterAttribute->AttackDamageMinRight, (unsigned)CharacterAttribute->AttackDamageMaxRight, "
                 "(unsigned)CharacterAttribute->Defense);\n"
+                "\tif (Master_Level_Data.wMaxLife == 0 && CharacterAttribute->LifeMax > 0) Master_Level_Data.wMaxLife = (WORD)CharacterAttribute->LifeMax;\n"
+                "\tif (Master_Level_Data.wMaxMana == 0 && CharacterAttribute->ManaMax > 0) Master_Level_Data.wMaxMana = (WORD)CharacterAttribute->ManaMax;\n"
+                "\tif (Master_Level_Data.wMaxShield == 0 && CharacterAttribute->ShieldMax > 0) Master_Level_Data.wMaxShield = (WORD)CharacterAttribute->ShieldMax;\n"
+                "\tif (Master_Level_Data.wMaxSkillMana == 0 && CharacterAttribute->SkillManaMax > 0) Master_Level_Data.wMaxSkillMana = (WORD)CharacterAttribute->SkillManaMax;\n"
+                "\tif (CharacterAttribute->Shield == 0 && CharacterAttribute->ShieldMax > 0) CharacterAttribute->Shield = CharacterAttribute->ShieldMax;\n"
+                "\tif (Master_Level_Data.wMaxLife > 0 && CharacterAttribute->LifeMax > 0 && Master_Level_Data.wMaxLife != (WORD)CharacterAttribute->LifeMax) Master_Level_Data.wMaxLife = (WORD)CharacterAttribute->LifeMax;\n"
+                "\tif (Master_Level_Data.wMaxMana > 0 && CharacterAttribute->ManaMax > 0 && Master_Level_Data.wMaxMana != (WORD)CharacterAttribute->ManaMax) Master_Level_Data.wMaxMana = (WORD)CharacterAttribute->ManaMax;\n"
                 "\tmu_set_hero_hud_str(hbuf);\n"
                 "\tstatic int _s_lastPts = -1, _s_lastStr = -1;\n"
                 "\tif (_s_lastPts != (int)CharacterAttribute->LevelUpPoint || _s_lastStr != (int)CharacterAttribute->Strength) {\n"
@@ -4822,9 +4829,17 @@ jobs:
 
         # Restyle bottom-left Log button to match smoked-glass bronze-gold UI
         old_lg = '        Button lg = new Button(this);\n        lg.setText("คัดลอก log");\n        lg.setAlpha(0.6f);'
-        new_lg = '        Button lg = new Button(this);\n        lg.setText("บั๊ก");\n        lg.setTextColor(0xFFFFE082);\n        lg.setTextSize(14);\n        lg.setTypeface(null, android.graphics.Typeface.BOLD);\n        lg.setMinWidth((int)(84 * dp));\n        lg.setMinHeight((int)(46 * dp));\n        lg.setPadding((int)(18 * dp), (int)(10 * dp), (int)(18 * dp), (int)(10 * dp));\n        android.graphics.drawable.GradientDrawable lgBg = new android.graphics.drawable.GradientDrawable();\n        lgBg.setColor(0xCC0D1016);\n        lgBg.setCornerRadius(9 * dp);\n        lgBg.setStroke((int)(1.5f * dp), 0xFFD4AF37);\n        lg.setBackground(lgBg);'
+        new_lg = '        Button lg = new Button(this);\n        lg.setText("บั๊ก");\n        lg.setTextColor(0xFFFFE082);\n        lg.setTextSize(14);\n        lg.setTypeface(null, android.graphics.Typeface.BOLD);\n        lg.setMinWidth((int)(68 * dp));\n        lg.setMinHeight((int)(34 * dp));\n        lg.setPadding((int)(12 * dp), (int)(6 * dp), (int)(12 * dp), (int)(6 * dp));\n        android.graphics.drawable.GradientDrawable lgBg = new android.graphics.drawable.GradientDrawable();\n        lgBg.setColor(0xCC0D1016);\n        lgBg.setCornerRadius(9 * dp);\n        lgBg.setStroke((int)(1.5f * dp), 0xFFD4AF37);\n        lg.setBackground(lgBg);'
         assert old_lg in s, "Log button not found in MainActivity.java"
         s = s.replace(old_lg, new_lg, 1)
+        _old_lg_lp = 'root.addView(lg, new FrameLayout.LayoutParams(\n                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,\n                Gravity.BOTTOM | Gravity.START));'
+        _new_lg_lp = 'FrameLayout.LayoutParams _lgLp = new FrameLayout.LayoutParams(\n                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,\n                Gravity.BOTTOM | Gravity.START);\n        _lgLp.leftMargin = (int)(8 * dp);\n        _lgLp.bottomMargin = (int)(58 * dp);\n        root.addView(lg, _lgLp);'
+        assert _old_lg_lp in s, "lg LayoutParams anchor not found"
+        s = s.replace(_old_lg_lp, _new_lg_lp, 1)
+        _old_atk_bm = 'atkLp.bottomMargin = (int) (18 * dp);'
+        _new_atk_bm = 'atkLp.bottomMargin = (int) (56 * dp);'
+        assert _old_atk_bm in s, "atkLp.bottomMargin anchor not found"
+        s = s.replace(_old_atk_bm, _new_atk_bm, 1)
         _cl_old = 'if (log.length() > 40000) log = log.substring(log.length() - 40000);'
         _cl_new = (
             'if (log.length() > 30000) log = log.substring(log.length() - 30000); '
@@ -5254,6 +5269,8 @@ jobs:
         chk("Style 2 Inventory UI expanded (560x312) + icons", "560 * dp" in ma and "invDetailCard" in ma and "bt.setText(has ? _bic : \"\")" in ma)
         chk("Stat panel immediate refresh on open", "lastHudStr[0] = \"\";" in ma and "statPanel" in ma)
         chk("[STAT_SYNC] server+client logger present", "[STAT_SYNC]" in mp1 and "[STAT_SYNC]" in _wf)
+        chk("Master_Level_Data HP/MP/SD/SkillMana sync", "Master_Level_Data.wMaxLife" in _wf and "wMaxSkillMana" in _wf)
+        chk("Bug & Attack buttons lifted off bottom bar", "_lgLp.bottomMargin = (int)(58 * dp);" in ma and "atkLp.bottomMargin = (int) (56 * dp);" in ma)
 
         # E. Java brace/paren sanity
         def strip_java(s):
