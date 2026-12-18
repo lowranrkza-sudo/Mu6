@@ -1181,7 +1181,7 @@ jobs:
                 )
                 _t3s = _t3s.replace(
                     "hitMob(fd, g, KEY_BASE + mi, dmg); hits++;\n            }\n        }",
-                    "hitMob(fd, g, KEY_BASE + mi, dmg); hits++;\n            }\n        }\n        if (hits == 0) { char _dm[96]; snprintf(_dm, sizeof(_dm), \"[SKILL_MISS] 0x1E sk=%d (%d,%d) map=%d\", sk, sx, sy, g.map); diagLog(false, _dm); }",
+                    "hitMob(fd, g, KEY_BASE + mi, dmg); hits++;\n            }\n        }\n        if (hits == 0 && tkey != 0 && tkey != 0xFFFF) { char _dm[96]; snprintf(_dm, sizeof(_dm), \"[SKILL_MISS] 0x1E sk=%d tkey=%d (%d,%d) map=%d\", sk, tkey, sx, sy, g.map); diagLog(false, _dm); }",
                     1
                 )
                 _t3s = _t3s.replace(
@@ -1199,8 +1199,39 @@ jobs:
                     "hitMob(fd, g, _mk, power); _dbHits++; }\n        }\n        if (_dbHits == 0) { char _dm[96]; snprintf(_dm, sizeof(_dm), \"[SKILL_MISS] 0xDB sk=%d count=%d map=%d\", sk, count, g.map); diagLog(false, _dm); }",
                     1
                 )
+                _rf_pkt_anchor = "else if (head == 0xDB && need(9))"
+                _rf_pkt_handlers = (
+                    "else if (head == 0x31) { /* client closed NPC/shop dialog */ }\n"
+                    "    else if (head == 0x8E && need(4)) {\n"
+                    "        // S6 MoveReq / Warp window acknowledge (handled via menu/warp list)\n"
+                    "        SLOG(\"[warp] 0x8E sub=%02X len=%d\", d[3], len);\n"
+                    "    }\n"
+                    "    else if (head == 0x4B && need(7)) {\n"
+                    "        // S6 Rage Fighter Dark Side target select\n"
+                    "        int _sk = (d[3] << 8) | d[4], _tk = (d[5] << 8) | d[6];\n"
+                    "        sendC1(fd, 0x4B, { d[3], d[4], hi(_tk), lo(_tk) });\n"
+                    "        SLOG(\"[rf] 0x4B sk=%d target=%d\", _sk, _tk);\n"
+                    "    }\n"
+                    "    else if (head == 0x4A && need(8)) {\n"
+                    "        // S6 Rage Fighter skill attack (Chain Drive / Dark Side / Dragon Lore)\n"
+                    "        int _sk = (d[3] << 8) | d[4], _tk = (d[6] << 8) | d[7];\n"
+                    "        if (castOk(fd, g, _sk)) {\n"
+                    "            int _pwr = 35 + (g.str + g.vit) / 6;\n"
+                    "            int _ti = _tk - KEY_BASE;\n"
+                    "            if (_ti >= 0 && _ti < spawnCount() && g_spawns[_ti].map == g.map && g.mob[_ti].hp > 0) {\n"
+                    "                hitMob(fd, g, _tk, _pwr);\n"
+                    "            } else if (_tk != 0 && _tk != 0xFFFF) {\n"
+                    "                int _nm = nearestMob(g, skillRange(_sk) + 2);\n"
+                    "                if (_nm >= 0) hitMob(fd, g, _nm, _pwr);\n"
+                    "            }\n"
+                    "        }\n"
+                    "    }\n"
+                    "    "
+                )
+                if _rf_pkt_anchor in _t3s and "head == 0x4A" not in _t3s:
+                    _t3s = _t3s.replace(_rf_pkt_anchor, _rf_pkt_handlers + _rf_pkt_anchor, 1)
                 _mp3_sk.write_text(_t3s, encoding="utf-8")
-                print("Patched mu_part3.h: original S6 skillRange/skillArea + class buffs + 0xDB melee fix + 0x24 S6 fix + [INV_ERR]/[STAT_ERR]/[SKILL_MISS]")
+                print("Patched mu_part3.h: original S6 skillRange/skillArea + 0x4A/0x4B/0x8E/0x31 + class buffs + 0xDB melee fix + 0x24 S6 fix + [INV_ERR]/[STAT_ERR]/[SKILL_MISS]")
         # Fix stats: set all 4 base stats 10,000 -> 5,000, free points -> 1,000, migrate old 10,000 saves, sync addPoint()
         _mp2_st = pathlib.Path("app/src/main/cpp/mu_part2.h")
         if _mp2_st.exists():
@@ -5185,6 +5216,7 @@ jobs:
         _wf = pathlib.Path(".github/workflows/build-s6.yml").read_text(encoding="utf-8", errors="ignore") if pathlib.Path(".github/workflows/build-s6.yml").exists() else ""
         chk("Auto-lock target on skill press (mu_request_auto_lock)", "mu_request_auto_lock" in _wf and "mu_pop_auto_lock" in _wf)
         chk("ZzzInfomation.cpp WM_DESTROY stripped", "ZzzInfomation.cpp" in _wf)
+        chk("RF 0x4A/0x4B + 0x8E + 0x31 handlers present", all(k in mp3 for k in ("head == 0x4A", "head == 0x4B", "head == 0x8E", "head == 0x31")))
 
         # E. Java brace/paren sanity
         def strip_java(s):
