@@ -1202,6 +1202,7 @@ jobs:
                 _rf_pkt_anchor = "else if (head == 0xDB && need(9))"
                 _rf_pkt_handlers = (
                     "else if (head == 0x31) { /* client closed NPC/shop dialog */ }\n"
+                    "    else if (head == 0xA0) { /* S6 sync/ping ack */ }\n"
                     "    else if (head == 0x8E && need(4)) {\n"
                     "        // S6 MoveReq / Warp window acknowledge (handled via menu/warp list)\n"
                     "        SLOG(\"[warp] 0x8E sub=%02X len=%d\", d[3], len);\n"
@@ -1227,6 +1228,11 @@ jobs:
                     "        }\n"
                     "    }\n"
                     "    "
+                )
+                _t3s = _t3s.replace(
+                    "if (t < g.nextSkill || g.mp < cost) return false;\n    g.nextSkill = t + ",
+                    "static int _s_lastSk = -1; bool _novaRel = (id == 40 && _s_lastSk == 58);\n    if ((!_novaRel && t < g.nextSkill) || g.mp < cost) return false;\n    _s_lastSk = id;\n    g.nextSkill = t + ",
+                    1
                 )
                 if _rf_pkt_anchor in _t3s and "head == 0x4A" not in _t3s:
                     _t3s = _t3s.replace(_rf_pkt_anchor, _rf_pkt_handlers + _rf_pkt_anchor, 1)
@@ -1380,12 +1386,14 @@ jobs:
                     "    }\n"
                     "    put16(p, 24, g.points);\n"
                     "    put16(p, 26, g.str); put16(p, 28, g.dex); put16(p, 30, g.vit); put16(p, 32, g.ene);\n"
-                    "    put16(p, 34, hpMax(g)); put16(p, 36, hpMax(g));\n"
-                    "    put16(p, 38, mpMax(g)); put16(p, 40, mpMax(g));\n"
+                    "    int _hm = std::max(1, hpMax(g)), _mm = std::max(1, mpMax(g));\n"
+                    "    put16(p, 34, _hm); put16(p, 36, _hm);\n"
+                    "    put16(p, 38, _mm); put16(p, 40, _mm);\n"
                     "    put16(p, 42, 100); put16(p, 44, 100);\n"
                     "    put16(p, 46, 100); put16(p, 48, 100);\n"
                     "    put32(p, 52, g.zen);\n"
                     "    put16(p, 62, 25);\n"
+                    "    SLOG(\"[STAT_SYNC] server lv=%d pts=%d str=%d agi=%d vit=%d ene=%d hpMax=%d mpMax=%d\", g.level, g.points, g.str, g.dex, g.vit, g.ene, hpMax(g), mpMax(g));\n"
                     "    sendAll(fd, p);\n"
                     "}"
                 )
@@ -2044,6 +2052,11 @@ jobs:
                 "(unsigned)CharacterAttribute->AttackDamageMinRight, (unsigned)CharacterAttribute->AttackDamageMaxRight, "
                 "(unsigned)CharacterAttribute->Defense);\n"
                 "\tmu_set_hero_hud_str(hbuf);\n"
+                "\tstatic int _s_lastPts = -1, _s_lastStr = -1;\n"
+                "\tif (_s_lastPts != (int)CharacterAttribute->LevelUpPoint || _s_lastStr != (int)CharacterAttribute->Strength) {\n"
+                "\t\t_s_lastPts = (int)CharacterAttribute->LevelUpPoint; _s_lastStr = (int)CharacterAttribute->Strength;\n"
+                "\t\t__android_log_print(ANDROID_LOG_INFO, \"MU\", \"[STAT_SYNC] client lv=%d pts=%u str=%u agi=%u vit=%u ene=%u cmd=%u dmg=%u~%u def=%u hp=%u/%u mp=%u/%u\", (int)CharacterAttribute->Level, (unsigned)CharacterAttribute->LevelUpPoint, (unsigned)CharacterAttribute->Strength, (unsigned)CharacterAttribute->Dexterity, (unsigned)CharacterAttribute->Vitality, (unsigned)CharacterAttribute->Energy, (unsigned)CharacterAttribute->Charisma, (unsigned)CharacterAttribute->AttackDamageMinRight, (unsigned)CharacterAttribute->AttackDamageMaxRight, (unsigned)CharacterAttribute->Defense, (unsigned)CharacterAttribute->Life, (unsigned)(CharacterAttribute->LifeMax + CharacterAttribute->AddLifeMax), (unsigned)CharacterAttribute->Mana, (unsigned)(CharacterAttribute->ManaMax + CharacterAttribute->AddManaMax));\n"
+                "\t}\n"
                 "\tif (Hero) {\n"
                 "\t\tint ps = mu_pop_skill_sel();\n"
                 "\t\tif (ps >= 0 && ps < 20 && CharacterAttribute->Skill[ps] > 0) Hero->CurrentSkill = ps;\n"
@@ -4174,6 +4187,7 @@ jobs:
             @Override public void onClick(View v) {
                 invPanel.setVisibility(View.GONE);
                 nativeSetInvOpen(false);
+                lastHudStr[0] = "";
                 statPanel.setVisibility(View.VISIBLE);
                 hideSystemBars();
             }
@@ -4181,7 +4195,7 @@ jobs:
         charHudPanel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 boolean show = (statPanel.getVisibility() != View.VISIBLE);
-                if (show) { invPanel.setVisibility(View.GONE); nativeSetInvOpen(false); }
+                if (show) { invPanel.setVisibility(View.GONE); nativeSetInvOpen(false); lastHudStr[0] = ""; }
                 statPanel.setVisibility(show ? View.VISIBLE : View.GONE);
                 hideSystemBars();
             }
@@ -4813,15 +4827,15 @@ jobs:
         # === Style 2 Inventory Redesign: 3 Columns + Vector Item Icons + Detail Card (fits all 8x8 rows) ===
         _i2_old_lp = (
             'FrameLayout.LayoutParams lpInv = new FrameLayout.LayoutParams(\n'
-            '    (int)(455 * dp), (int)(282 * dp), Gravity.CENTER);'
+            '            (int)(455 * dp), (int)(282 * dp), Gravity.CENTER);'
         )
         _i2_new_lp = (
             'int _invW = Math.min((int)(560 * dp), getResources().getDisplayMetrics().widthPixels - (int)(16 * dp));\n'
             'int _invH = Math.min((int)(312 * dp), getResources().getDisplayMetrics().heightPixels - (int)(14 * dp));\n'
             'FrameLayout.LayoutParams lpInv = new FrameLayout.LayoutParams(_invW, _invH, Gravity.CENTER);'
         )
-        if _i2_old_lp in s:
-            s = s.replace(_i2_old_lp, _i2_new_lp, 1)
+        assert _i2_old_lp in s, "Style 2 lpInv anchor not found"
+        s = s.replace(_i2_old_lp, _i2_new_lp, 1)
         # Compact equipment cells (44->36dp) and bag cells (26->23dp) so ALL 8 rows fit without clipping!
         s = s.replace('int eqCellSz = (int)(44 * dp);', 'int eqCellSz = (int)(36 * dp);', 1)
         s = s.replace('int initCellSz = (int)(26 * dp);', 'int initCellSz = (int)(23 * dp);', 1)
@@ -4863,8 +4877,8 @@ jobs:
             '_dcLp.leftMargin = (int)(8 * dp);\n'
             'invBody.addView(invDetailCard, _dcLp);'
         )
-        if _dc_anchor in s:
-            s = s.replace(_dc_anchor, _dc_code, 1)
+        assert _dc_anchor in s, "Style 2 invDetailCard anchor not found"
+        s = s.replace(_dc_anchor, _dc_code, 1)
         # Helper method-local icon + color mapper inside refreshInvUi (Unicode icon + category border/fill)
         _eq_t_old = 'eqSlotTitles[ei].setText(nm.length() > 7 ? nm.substring(0, 7) : nm);'
         _eq_t_new = (
@@ -4876,10 +4890,10 @@ jobs:
         # Color-coded item borders & icons inside 8x8 bag cells + update Detail Card on selection!
         _bag_old = (
             'bt.setText(has ? bagItemNames[bi].substring(0, Math.min(3, bagItemNames[bi].length())) : "");\n'
-            '                                android.graphics.drawable.GradientDrawable bb = new android.graphics.drawable.GradientDrawable();\n'
-            '                                bb.setColor(isSel ? 0xCC0D3B44 : (has ? 0xCC2A2112 : 0x8810141C));\n'
-            '                                bb.setCornerRadius(3 * dp);\n'
-            '                                bb.setStroke((int)((isSel ? 1.8f : 0.8f) * dp), isSel ? 0xFF00E5FF : (has ? 0xFFFFCA28 : 0xFF2E3846));'
+            '                                        android.graphics.drawable.GradientDrawable bb = new android.graphics.drawable.GradientDrawable();\n'
+            '                                        bb.setColor(isSel ? 0xCC0D3B44 : (has ? 0xCC2A2112 : 0x8810141C));\n'
+            '                                        bb.setCornerRadius(3 * dp);\n'
+            '                                        bb.setStroke((int)((isSel ? 1.8f : 0.8f) * dp), isSel ? 0xFF00E5FF : (has ? 0xFFFFCA28 : 0xFF2E3846));'
         )
         _bag_new = (
             'String _bnm = has ? bagItemNames[bi] : ""; String _bl = _bnm.toLowerCase();\n'
@@ -4901,8 +4915,8 @@ jobs:
             '                                bb.setCornerRadius(4 * dp);\n'
             '                                bb.setStroke((int)((isSel ? 2.0f : 1.0f) * dp), isSel ? 0xFF00E5FF : _bsc);'
         )
-        if _bag_old in s:
-            s = s.replace(_bag_old, _bag_new, 1)
+        assert _bag_old in s, "Style 2 bag cells anchor not found"
+        s = s.replace(_bag_old, _bag_new, 1)
         # Keep invDetailCard synced with current selection
         _sel_old = 'tvSelInfo.setText("เลือก: " + bagItemNames[sel]);'
         _sel_new = (
@@ -5216,7 +5230,11 @@ jobs:
         _wf = pathlib.Path(".github/workflows/build-s6.yml").read_text(encoding="utf-8", errors="ignore") if pathlib.Path(".github/workflows/build-s6.yml").exists() else ""
         chk("Auto-lock target on skill press (mu_request_auto_lock)", "mu_request_auto_lock" in _wf and "mu_pop_auto_lock" in _wf)
         chk("ZzzInfomation.cpp WM_DESTROY stripped", "ZzzInfomation.cpp" in _wf)
-        chk("RF 0x4A/0x4B + 0x8E + 0x31 handlers present", all(k in mp3 for k in ("head == 0x4A", "head == 0x4B", "head == 0x8E", "head == 0x31")))
+        chk("RF 0x4A/0x4B + 0x8E + 0x31 + 0xA0 handlers present", all(k in mp3 for k in ("head == 0x4A", "head == 0x4B", "head == 0x8E", "head == 0x31", "head == 0xA0")))
+        chk("DW Nova sk=40 release cooldown bypass", "_novaRel" in mp3)
+        chk("Style 2 Inventory UI expanded (560x312) + icons", "560 * dp" in ma and "invDetailCard" in ma and "bt.setText(has ? _bic : \"\")" in ma)
+        chk("Stat panel immediate refresh on open", "lastHudStr[0] = \"\";" in ma and "statPanel" in ma)
+        chk("[STAT_SYNC] server+client logger present", "[STAT_SYNC]" in mp1 and "[STAT_SYNC]" in _wf)
 
         # E. Java brace/paren sanity
         def strip_java(s):
