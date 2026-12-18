@@ -4202,6 +4202,7 @@ jobs:
         statPanel.addView(tvStatBody, sbLp);
         root.addView(statPanel, new FrameLayout.LayoutParams((int)(320 * dp), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
+        final String[] lastHudStr = {""};
         btnOpenStatFromInv.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 invPanel.setVisibility(View.GONE);
@@ -4468,7 +4469,6 @@ jobs:
         diagHandler.postDelayed(pollDiag, 1200);
 
 
-        final String[] lastHudStr = {""};
         final String[] lastInvStr = {""};
         btnInvRefresh.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { lastInvStr[0] = ""; } });
         final String[] eqSlotNames = {"อาวุธขวา", "อาวุธซ้าย", "หมวก", "เกราะ", "กางเกง", "ถุงมือ", "รองเท้า", "ปีก", "สัตว์เลี้ยง", "สร้อย", "แหวนซ้าย", "แหวนขวา"};
