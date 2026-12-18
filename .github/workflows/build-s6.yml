@@ -2070,10 +2070,15 @@ jobs:
                 "(unsigned)CharacterAttribute->Experience, (unsigned)CharacterAttribute->NextExperince, "
                 "(unsigned)CharacterAttribute->AttackDamageMinRight, (unsigned)CharacterAttribute->AttackDamageMaxRight, "
                 "(unsigned)CharacterAttribute->Defense);\n"
+                "\tstatic int _s_mmLogged = 0;\n"
+                "\tif ((_s_mmLogged & 1) == 0 && ((Master_Level_Data.wMaxLife == 0 && CharacterAttribute->LifeMax > 0) || (Master_Level_Data.wMaxMana == 0 && CharacterAttribute->ManaMax > 0) || (Master_Level_Data.wMaxShield == 0 && CharacterAttribute->ShieldMax > 0) || (Master_Level_Data.wMaxBP == 0 && CharacterAttribute->SkillManaMax > 0) || (CharacterAttribute->Shield == 0 && CharacterAttribute->ShieldMax > 0))) {\n"
+                "\t\t_s_mmLogged |= 1;\n"
+                "\t\t__android_log_print(4, \"MU\", \"[STAT_MISMATCH] lifeMax=%u/mld=%u manaMax=%u/mld=%u sd=%u/%u/mld=%u agMax=%u/mld=%u\", (unsigned)CharacterAttribute->LifeMax, (unsigned)Master_Level_Data.wMaxLife, (unsigned)CharacterAttribute->ManaMax, (unsigned)Master_Level_Data.wMaxMana, (unsigned)CharacterAttribute->Shield, (unsigned)CharacterAttribute->ShieldMax, (unsigned)Master_Level_Data.wMaxShield, (unsigned)CharacterAttribute->SkillManaMax, (unsigned)Master_Level_Data.wMaxBP);\n"
+                "\t}\n"
                 "\tif (Master_Level_Data.wMaxLife == 0 && CharacterAttribute->LifeMax > 0) Master_Level_Data.wMaxLife = (WORD)CharacterAttribute->LifeMax;\n"
                 "\tif (Master_Level_Data.wMaxMana == 0 && CharacterAttribute->ManaMax > 0) Master_Level_Data.wMaxMana = (WORD)CharacterAttribute->ManaMax;\n"
                 "\tif (Master_Level_Data.wMaxShield == 0 && CharacterAttribute->ShieldMax > 0) Master_Level_Data.wMaxShield = (WORD)CharacterAttribute->ShieldMax;\n"
-                "\tif (Master_Level_Data.wMaxSkillMana == 0 && CharacterAttribute->SkillManaMax > 0) Master_Level_Data.wMaxSkillMana = (WORD)CharacterAttribute->SkillManaMax;\n"
+                "\tif (Master_Level_Data.wMaxBP == 0 && CharacterAttribute->SkillManaMax > 0) Master_Level_Data.wMaxBP = (WORD)CharacterAttribute->SkillManaMax;\n"
                 "\tif (CharacterAttribute->Shield == 0 && CharacterAttribute->ShieldMax > 0) CharacterAttribute->Shield = CharacterAttribute->ShieldMax;\n"
                 "\tif (Master_Level_Data.wMaxLife > 0 && CharacterAttribute->LifeMax > 0 && Master_Level_Data.wMaxLife != (WORD)CharacterAttribute->LifeMax) Master_Level_Data.wMaxLife = (WORD)CharacterAttribute->LifeMax;\n"
                 "\tif (Master_Level_Data.wMaxMana > 0 && CharacterAttribute->ManaMax > 0 && Master_Level_Data.wMaxMana != (WORD)CharacterAttribute->ManaMax) Master_Level_Data.wMaxMana = (WORD)CharacterAttribute->ManaMax;\n"
@@ -4840,6 +4845,21 @@ jobs:
         _new_atk_bm = 'atkLp.bottomMargin = (int) (56 * dp);'
         assert _old_atk_bm in s, "atkLp.bottomMargin anchor not found"
         s = s.replace(_old_atk_bm, _new_atk_bm, 1)
+        _ui_chk = (
+            'root.addView(atkBtn, atkLp);\n'
+            '        root.post(new Runnable() {\n'
+            '            @Override public void run() {\n'
+            '                int _sh = root.getHeight();\n'
+            '                int _barTop = (int)(_sh * 0.90f);\n'
+            '                int[] _p1 = new int[2], _p2 = new int[2];\n'
+            '                lg.getLocationOnScreen(_p1); atkBtn.getLocationOnScreen(_p2);\n'
+            '                if (lg.getHeight() > 0 && (_p1[1] + lg.getHeight()) > _barTop) android.util.Log.w("MU", "[UI_OVERLAP] bugBtn bottom=" + (_p1[1] + lg.getHeight()) + " barTop=" + _barTop);\n'
+            '                if (atkBtn.getHeight() > 0 && (_p2[1] + atkBtn.getHeight()) > _barTop) android.util.Log.w("MU", "[UI_OVERLAP] atkBtn bottom=" + (_p2[1] + atkBtn.getHeight()) + " barTop=" + _barTop);\n'
+            '            }\n'
+            '        });'
+        )
+        assert 'root.addView(atkBtn, atkLp);' in s, "atkBtn addView anchor not found"
+        s = s.replace('root.addView(atkBtn, atkLp);', _ui_chk, 1)
         _cl_old = 'if (log.length() > 40000) log = log.substring(log.length() - 40000);'
         _cl_new = (
             'if (log.length() > 30000) log = log.substring(log.length() - 30000); '
@@ -5269,8 +5289,10 @@ jobs:
         chk("Style 2 Inventory UI expanded (560x312) + icons", "560 * dp" in ma and "invDetailCard" in ma and "bt.setText(has ? _bic : \"\")" in ma)
         chk("Stat panel immediate refresh on open", "lastHudStr[0] = \"\";" in ma and "statPanel" in ma)
         chk("[STAT_SYNC] server+client logger present", "[STAT_SYNC]" in mp1 and "[STAT_SYNC]" in _wf)
-        chk("Master_Level_Data HP/MP/SD/SkillMana sync", "Master_Level_Data.wMaxLife" in _wf and "wMaxSkillMana" in _wf)
+        chk("Master_Level_Data HP/MP/SD/SkillMana sync", "Master_Level_Data.wMaxLife" in _wf and "wMaxBP" in _wf)
         chk("Bug & Attack buttons lifted off bottom bar", "_lgLp.bottomMargin = (int)(58 * dp);" in ma and "atkLp.bottomMargin = (int) (56 * dp);" in ma)
+        chk("[STAT_MISMATCH] Master_Level_Data detector present", "[STAT_MISMATCH]" in _wf)
+        chk("[UI_OVERLAP] bottom-bar overlap detector present", "[UI_OVERLAP]" in ma)
 
         # E. Java brace/paren sanity
         def strip_java(s):
